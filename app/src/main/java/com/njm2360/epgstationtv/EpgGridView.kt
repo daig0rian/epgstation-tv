@@ -206,16 +206,28 @@ class EpgGridView(context: Context) : FrameLayout(context) {
         cursor.invalidate()
     }
 
-    /** カーソルの番組の枠。隠れた番組はnull */
+    /** [index]の次に枠を描く番組の位置。無い場合は番組数 */
+    private fun nextCell(hidden: BooleanArray, index: Int): Int {
+        var next = index + 1
+        while (next < hidden.size && hidden[next]) next++
+        return next
+    }
+
+    /** 枠の下端。次に枠を描く番組[next]の30分の行の上端。最後の番組は放送終了まで */
+    private fun cellBottom(programs: List<Program>, next: Int) = programs.getOrNull(next)?.let { halfHourFloor(it.startAt) } ?: programs[next - 1].endAt
+
+    /**
+     * カーソルの番組の枠。隠れた番組と、枠が表示範囲の上端より上で終わる番組はnull。
+     * 放送中の番組は、次の番組が表示範囲の上端の行から描かれる場合、枠が表示範囲の上端より上で終わる
+     */
     private fun cursorRect(): RectF? {
         val programs = columns.getOrNull(cursorColumn)?.programs ?: return null
         val hidden = hidden.getOrNull(cursorColumn) ?: return null
         if (hidden.getOrNull(cursorIndex) != false) return null
-        var next = cursorIndex + 1
-        while (next < programs.size && hidden[next]) next++
-        val bottom = programs.getOrNull(next)?.let { halfHourFloor(it.startAt) } ?: programs[next - 1].endAt
-        val x = scaleWidth + cursorSlot * columnWidth
+        val bottom = cellBottom(programs, nextCell(hidden, cursorIndex))
         val top = slotTop(cursorSlot)
+        if (bottom <= top) return null
+        val x = scaleWidth + cursorSlot * columnWidth
         return RectF(x + 1, timeY(halfHourFloor(programs[cursorIndex].startAt), top) + 1, x + columnWidth, timeY(bottom, top))
     }
 
@@ -314,11 +326,8 @@ class EpgGridView(context: Context) : FrameLayout(context) {
             while (i > 0 && i < programs.size && hidden[i]) i--
             while (i < programs.size && hidden[i]) i++
             while (i < programs.size && halfHourFloor(programs[i].startAt) < bottomTime) {
-                var next = i + 1
-                while (next < programs.size && hidden[next]) next++
-                // 下端は次の枠の上端。最後の番組は放送終了まで
-                val bottom = programs.getOrNull(next)?.let { halfHourFloor(it.startAt) } ?: programs[next - 1].endAt
-                drawCell(canvas, programs[i], halfHourFloor(programs[i].startAt), bottom, top, x, columnWidth, hourHeight)
+                val next = nextCell(hidden, i)
+                drawCell(canvas, programs[i], halfHourFloor(programs[i].startAt), cellBottom(programs, next), top, x, columnWidth, hourHeight)
                 i = next
             }
         }
@@ -419,15 +428,12 @@ class EpgGridView(context: Context) : FrameLayout(context) {
         cellPaint.color = textColor
     }
 
-    /** カーソルが隠れた番組にある場合、次の枠の上端に開始の分と番組名の帯を重ねる */
+    /** カーソルが[cursorRect]がnullの番組にある場合、次の枠の上端（表示範囲の上端より上の場合は表示範囲の上端）に開始の分と番組名の帯を重ねる */
     private fun drawHiddenCursor(canvas: Canvas, columnWidth: Float, hourHeight: Float) {
         val programs = columns.getOrNull(cursorColumn)?.programs ?: return
         val hidden = hidden.getOrNull(cursorColumn) ?: return
         val p = programs.getOrNull(cursorIndex) ?: return
-        if (!hidden[cursorIndex]) return
-        var next = cursorIndex + 1
-        while (next < programs.size && hidden[next]) next++
-        val boundary = programs.getOrNull(next)?.let { halfHourFloor(it.startAt) } ?: programs.last().endAt
+        val boundary = cellBottom(programs, nextCell(hidden, cursorIndex))
         val x = scaleWidth + cursorSlot * columnWidth
         val top = (headerHeight + (boundary - slotTop(cursorSlot)) * hourHeight / HOUR)
             .coerceIn(headerHeight, height - lineHeight)
@@ -443,7 +449,8 @@ class EpgGridView(context: Context) : FrameLayout(context) {
         canvas.drawPath(stripPath, fill)
         canvas.drawPath(stripPath, stripBorder)
         val baseline = top + padding - cellPaint.ascent()
-        canvas.drawText(MINUTES[(p.startAt / 60_000 % 60).toInt()], x + 1 + padding, baseline, minutePaint)
+        // 枠と同じく、表示範囲の上端より前に始まった番組は分を書かない
+        if (p.startAt >= slotTop(cursorSlot)) canvas.drawText(MINUTES[(p.startAt / 60_000 % 60).toInt()], x + 1 + padding, baseline, minutePaint)
         // 囲み文字を描くため、Canvas.drawTextでなくLayoutで描く。上下の余白が無いので、1行目の基準線は上端から-ascent
         val name = programName(p.name)
         val layout = StaticLayout.Builder.obtain(name, 0, name.length, cellPaint, (columnWidth - minuteWidth - 2 * padding).toInt())
