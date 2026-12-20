@@ -16,6 +16,7 @@
         <activity
             android:name=".HomeActivity"
             android:exported="true"
+            android:theme="@style/Theme.App.Launch"
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

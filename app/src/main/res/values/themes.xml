@@ -4,6 +4,11 @@
         <item name="android:windowAnimationStyle">@style/ScreenAnimation</item>
     </style>
 
+    <!-- 起動時の最初の画面 -->
+    <style name="Theme.App.Launch">
+        <item name="android:windowBackground">@drawable/window_background</item>
+    </style>
+
     <!-- 画面の行き来。再生画面との行き来はPlaybackActivityで黒を挟むものに替える -->
     <style name="ScreenAnimation">
         <item name="android:activityOpenEnterAnimation">@anim/screen_enter</item>

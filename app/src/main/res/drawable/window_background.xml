@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 起動画面。起動直後、最初の画面を描くまで表示される。背景はscreen()と同じ色にする -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape>
+            <gradient
+                android:angle="270"
+                android:startColor="#FFF4F5F6"
+                android:endColor="#FFC9CDD1" />
+        </shape>
+    </item>
+    <item>
+        <bitmap
+            android:gravity="center"
+            android:src="@drawable/icon" />
+    </item>
+</layer-list>

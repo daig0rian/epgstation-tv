@@ -206,6 +206,7 @@ fun Context.mark(text: String, color: Int) = label(14f, Color.WHITE).apply {
 /** 上端に見出し、下端にキーガイドを置き、[content]を間に広げる */
 fun Context.screen(header: View, content: View, keyGuide: View) = LinearLayout(this).apply {
     orientation = LinearLayout.VERTICAL
+    // res/drawable/window_background.xmlと同じ色にする
     background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xFFF4F5F6.toInt(), 0xFFC9CDD1.toInt()))
     addView(header, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { setMargins(dp(32), dp(14), dp(32), dp(6)) })
     addView(content, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f).apply { setMargins(dp(32), 0, dp(32), dp(6)) })
