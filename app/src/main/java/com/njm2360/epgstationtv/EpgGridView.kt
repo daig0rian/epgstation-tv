@@ -1,0 +1,320 @@
+package com.njm2360.epgstationtv
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.text.Layout
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.StaticLayout
+import android.text.TextPaint
+import android.text.TextUtils
+import android.text.style.BackgroundColorSpan
+import android.text.style.ForegroundColorSpan
+import android.util.LruCache
+import android.util.TypedValue
+import android.view.View
+import java.util.Calendar
+import java.util.concurrent.Executors
+
+/** 実機はメモリが少ないので、表示範囲の枠だけをCanvasに描く */
+class EpgGridView(context: Context) : View(context) {
+
+    var columns = emptyList<Column>()
+        set(value) {
+            field = value
+            hidden = value.map { hiddenPrograms(it.programs) }
+        }
+
+    /** キーは番組ID */
+    var reserves = emptyMap<Long, Reserve>()
+        set(value) {
+            field = value
+            synchronized(layouts) {
+                generation++
+                layouts.evictAll()
+            }
+        }
+
+    /** キーは放送局ID */
+    var logos = emptyMap<Long, Bitmap>()
+
+    var viewTop = 0L
+    var cursorColumn = 0
+    var cursorIndex = 0
+
+    private val scaleWidth = context.dp(34).toFloat()
+    private val headerHeight = context.dp(46).toFloat()
+    private val logoHeight = context.dp(20).toFloat()
+    private val padding = context.dp(2).toFloat()
+    private val fill = Paint()
+    private val logoPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val logoRect = RectF()
+    private val stripPath = Path()
+    private val stripBorder = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = LINE_COLOR
+    }
+    private val headerPaint = textPaint(16f, Color.WHITE)
+    private val keyPaint = textPaint(13f).apply {
+        typeface = Typeface.DEFAULT_BOLD
+        textAlign = Paint.Align.CENTER
+    }
+    private val scalePaint = textPaint(17f, Color.WHITE).apply {
+        typeface = Typeface.DEFAULT_BOLD
+        textAlign = Paint.Align.CENTER
+    }
+    private val cellPaint = textPaint(15f)
+    private val minutePaint = textPaint(15f).apply { typeface = Typeface.DEFAULT_BOLD }
+
+    /** 隠れた番組の帯の高さ */
+    private val lineHeight = cellPaint.fontSpacing + 2 * padding
+
+    /** 列ごと。trueは枠を描かない番組 */
+    private var hidden = emptyList<BooleanArray>()
+
+    /** 開始の分の列幅 */
+    private val minuteWidth = minutePaint.measureText("00") + 2 * padding
+    private val calendar = Calendar.getInstance()
+
+    // 実機では1枠の配置計算に1ms以上かかり、時間帯を移すと70枠ほどになる。前後の時間帯は別スレッドで先に計算しておく
+    private val layouts = LruCache<Long, StaticLayout>(512)
+    private val prefetcher = Executors.newSingleThreadExecutor()
+    private val prefetchPaint = TextPaint(cellPaint)
+
+    // 予約更新で進める。古い予約で計算した配置をキャッシュに入れないため
+    @Volatile private var generation = 0
+
+    private val columnWidth get() = (width - 2 * scaleWidth) / columns.size
+    private val hourHeight get() = (height - headerHeight) / HOURS
+
+    override fun onDraw(canvas: Canvas) {
+        if (columns.isEmpty()) return
+        val columnWidth = columnWidth
+        val hourHeight = hourHeight
+        val right = width - scaleWidth
+
+        fill.color = HEADER_COLOR
+        canvas.drawRect(scaleWidth, 0f, right, headerHeight, fill)
+        val keySize = keyPaint.textSize + padding
+        columns.forEachIndexed { i, column ->
+            val x = scaleWidth + i * columnWidth
+            fill.color = LINE_COLOR
+            canvas.drawRect(x, 0f, x + 1, headerHeight, fill)
+            fill.color = Color.WHITE
+            canvas.drawRect(x + columnWidth - padding - keySize, padding, x + columnWidth - padding, padding + keySize, fill)
+            canvas.drawText(column.remoteControlKeyId.toString(), x + columnWidth - padding - keySize / 2, padding + (keySize - keyPaint.ascent() - keyPaint.descent()) / 2, keyPaint)
+            logos[column.channelId]?.let { logo ->
+                logoRect.set(x + padding, padding, x + padding + logoHeight * logo.width / logo.height, padding + logoHeight)
+                canvas.drawBitmap(logo, null, logoRect, logoPaint)
+            }
+            val name = TextUtils.ellipsize(column.name, headerPaint, columnWidth - 2 * padding, TextUtils.TruncateAt.END)
+            canvas.drawText(name, 0, name.length, x + padding, headerHeight - padding - headerPaint.descent(), headerPaint)
+        }
+
+        for (h in 0 until HOURS) {
+            calendar.timeInMillis = viewTop + h * HOUR
+            val hour = calendar.get(Calendar.HOUR_OF_DAY).toString()
+            val y = headerHeight + h * hourHeight
+            for (x in listOf(0f, right)) {
+                fill.color = HEADER_COLOR
+                canvas.drawRect(x, y + 1, x + scaleWidth, y + hourHeight, fill)
+                val scaleLine = scalePaint.fontSpacing
+                canvas.drawText(hour, x + scaleWidth / 2, y + padding + scaleLine, scalePaint)
+                canvas.drawText("時", x + scaleWidth / 2, y + padding + 2 * scaleLine, scalePaint)
+            }
+        }
+
+        // 枠線は枠の隙間から見える背景色
+        fill.color = LINE_COLOR
+        canvas.drawRect(scaleWidth, headerHeight, right, height.toFloat(), fill)
+        canvas.save()
+        canvas.clipRect(scaleWidth, headerHeight, right, height.toFloat())
+        val viewBottom = viewTop + HOURS * HOUR
+        for ((col, column) in columns.withIndex()) {
+            val x = scaleWidth + col * columnWidth
+            fill.color = EMPTY_COLOR
+            canvas.drawRect(x + 1, headerHeight, x + columnWidth, height.toFloat(), fill)
+            val programs = column.programs
+            val hidden = hidden[col]
+            var i = firstEndingAfter(programs, viewTop)
+            // 隠れた番組は前の枠に含まれるので、枠を描く番組まで戻る
+            while (i > 0 && i < programs.size && hidden[i]) i--
+            while (i < programs.size && hidden[i]) i++
+            while (i < programs.size && halfHourFloor(programs[i].startAt) < viewBottom) {
+                var next = i + 1
+                while (next < programs.size && hidden[next]) next++
+                // 下端は次の枠の上端。最後の番組は放送終了まで
+                val bottom = programs.getOrNull(next)?.let { halfHourFloor(it.startAt) } ?: programs[next - 1].endAt
+                drawCell(canvas, programs[i], halfHourFloor(programs[i].startAt), bottom, x, columnWidth, hourHeight, col == cursorColumn && i == cursorIndex)
+                i = next
+            }
+        }
+        drawHiddenCursor(canvas, columnWidth, hourHeight)
+        canvas.restore()
+        prefetch()
+    }
+
+    override fun onDetachedFromWindow() {
+        prefetcher.shutdownNow()
+        super.onDetachedFromWindow()
+    }
+
+    /** 30分の行ごとに最も長い番組（同じ長さは先の番組）だけ枠を描き、残りは隠す */
+    private fun hiddenPrograms(programs: List<Program>): BooleanArray {
+        val hidden = BooleanArray(programs.size) { true }
+        programs.indices.groupBy { halfHourFloor(programs[it].startAt) }.values.forEach { row ->
+            hidden[row.maxBy { programs[it].endAt - programs[it].startAt }] = false
+        }
+        return hidden
+    }
+
+    /** [startAt]・[endAt]は30分単位にそろえた値で、放送時間とはずれる */
+    private fun drawCell(canvas: Canvas, p: Program, startAt: Long, endAt: Long, x: Float, width: Float, hourHeight: Float, selected: Boolean) {
+        val top = headerHeight + (startAt - viewTop) * hourHeight / HOUR
+        val bottom = headerHeight + (endAt - viewTop) * hourHeight / HOUR
+        val genre = GENRE_COLORS[p.genre1]
+        fill.color = if (selected) CURSOR_COLOR else genre?.second ?: Color.WHITE
+        canvas.drawRect(x + 1, top + 1, x + width, bottom, fill)
+        if (genre != null) {
+            fill.color = genre.first
+            canvas.drawRect(x + 1, top + 1, x + 1 + minuteWidth, bottom, fill)
+        }
+
+        // 放送中の番組も名前が見えるように、表示範囲の上端から書く
+        val textTop = maxOf(top, headerHeight) + padding
+        val available = minOf(bottom, height.toFloat()) - textTop
+        val layout = layouts.get(p.id) ?: buildLayout(p, cellPaint).also { layouts.put(p.id, it) }
+        var line = layout.getLineForVertical(available.toInt())
+        if (layout.getLineBottom(line) > available) line--
+        if (line < 0) return
+        val minute = (p.startAt / 60_000 % 60).toInt()
+        canvas.drawText(MINUTES[minute], x + 1 + padding, textTop + layout.getLineBaseline(0), minutePaint)
+        canvas.save()
+        canvas.clipRect(x, textTop, x + width, textTop + layout.getLineBottom(line))
+        canvas.translate(x + 1 + minuteWidth + padding, textTop)
+        layout.draw(canvas)
+        canvas.restore()
+    }
+
+    /** カーソルが隠れた番組にある場合、次の枠の上端に開始の分と番組名の帯を重ねる */
+    private fun drawHiddenCursor(canvas: Canvas, columnWidth: Float, hourHeight: Float) {
+        val programs = columns.getOrNull(cursorColumn)?.programs ?: return
+        val hidden = hidden.getOrNull(cursorColumn) ?: return
+        val p = programs.getOrNull(cursorIndex) ?: return
+        if (!hidden[cursorIndex]) return
+        var next = cursorIndex + 1
+        while (next < programs.size && hidden[next]) next++
+        val boundary = programs.getOrNull(next)?.let { halfHourFloor(it.startAt) } ?: programs.last().endAt
+        val x = scaleWidth + cursorColumn * columnWidth
+        val top = (headerHeight + (boundary - viewTop) * hourHeight / HOUR)
+            .coerceIn(headerHeight, height - lineHeight)
+        val cut = lineHeight / 2
+        stripPath.reset()
+        stripPath.moveTo(x + 1, top)
+        stripPath.lineTo(x + columnWidth, top)
+        stripPath.lineTo(x + columnWidth, top + lineHeight)
+        stripPath.lineTo(x + 1 + cut, top + lineHeight)
+        stripPath.lineTo(x + 1, top + lineHeight - cut)
+        stripPath.close()
+        fill.color = CURSOR_COLOR
+        canvas.drawPath(stripPath, fill)
+        canvas.drawPath(stripPath, stripBorder)
+        val baseline = top + padding - cellPaint.ascent()
+        canvas.drawText(MINUTES[(p.startAt / 60_000 % 60).toInt()], x + 1 + padding, baseline, minutePaint)
+        val name = TextUtils.ellipsize(p.name, cellPaint, columnWidth - minuteWidth - 2 * padding, TextUtils.TruncateAt.END)
+        canvas.drawText(name, 0, name.length, x + 1 + minuteWidth + padding, baseline, cellPaint)
+    }
+
+    private fun prefetch() {
+        val start = viewTop - HOURS * HOUR
+        val end = viewTop + 2 * HOURS * HOUR
+        val columns = columns
+        val generation = generation
+        prefetcher.execute {
+            for (column in columns) {
+                var i = firstEndingAfter(column.programs, start)
+                while (i < column.programs.size && column.programs[i].startAt < end) {
+                    val p = column.programs[i++]
+                    if (layouts.get(p.id) != null) continue
+                    val layout = buildLayout(p, prefetchPaint)
+                    // 世代の確認とputの間にevictAllが入らないように
+                    synchronized(layouts) { if (generation == this.generation) layouts.put(p.id, layout) }
+                }
+            }
+        }
+    }
+
+    /** 説明が長いので、枠に入る文字数で切ってから計算する。[paint]はスレッドごとに別のものを渡す */
+    private fun buildLayout(p: Program, paint: TextPaint): StaticLayout {
+        val width = (columnWidth - minuteWidth - 2 * padding).toInt()
+        val maxHeight = minOf((p.endAt - p.startAt) * hourHeight / HOUR, height - headerHeight)
+        val text = SpannableStringBuilder()
+        reserves[p.id]?.let { r ->
+            val start = text.length
+            text.append("予")
+            text.setSpan(BackgroundColorSpan(reserveMarkColor(r)), start, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            text.setSpan(ForegroundColorSpan(Color.WHITE), start, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        text.append(p.name)
+        if (p.description.isNotBlank()) {
+            text.append("\n").append(p.description, ForegroundColorSpan(DESCRIPTION_COLOR), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        // 1行の文字数は半角換算で多めに見積もる
+        val maxChars = ((maxHeight / paint.fontSpacing).toInt() + 1) * (width / (paint.textSize / 2)).toInt()
+        if (text.length > maxChars) text.delete(maxChars, text.length)
+        return StaticLayout.Builder.obtain(text, 0, text.length, paint, width)
+            .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+            .build()
+    }
+
+    private fun textPaint(sizeSp: Float, color: Int = TEXT_COLOR) = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        this.color = color
+        textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, sizeSp, resources.displayMetrics)
+    }
+
+    companion object {
+        const val HOURS = 4
+        const val HOUR = 3_600_000L
+        private const val HALF_HOUR = HOUR / 2
+
+        /** JSTは時間単位の時差なので、UTCのまま30分で切り捨ててよい */
+        private fun halfHourFloor(time: Long) = time / HALF_HOUR * HALF_HOUR
+        private const val HEADER_COLOR = 0xFF46494D.toInt()
+        private const val LINE_COLOR = 0xFF8E9399.toInt()
+        private const val EMPTY_COLOR = 0xFFD6D9DC.toInt()
+        private const val DESCRIPTION_COLOR = 0xFF4A4E52.toInt()
+        private val MINUTES = Array(60) { it.toString().padStart(2, '0') }
+
+        // キーはARIBのgenre1（6映画、1スポーツ、4音楽、3ドラマ、7アニメ/特撮）。値は（分の列の色、枠の色）
+        private val GENRE_COLORS = mapOf(
+            6 to (0xFFD9AE7E.toInt() to 0xFFF6EBDD.toInt()),
+            1 to (0xFF8FCB8A.toInt() to 0xFFE6F4E4.toInt()),
+            4 to (0xFFB99BDB.toInt() to 0xFFF0E8F8.toInt()),
+            3 to (0xFFEE9CB0.toInt() to 0xFFFBE7EC.toInt()),
+            7 to (0xFF86BDE8.toInt() to 0xFFE3F0FA.toInt()),
+        )
+
+        fun reserveMarkColor(r: Reserve) = when {
+            r.isSkip || r.isConflict -> MARK_GREY
+            r.ruleId != null -> MARK_GREEN
+            else -> MARK_RED
+        }
+
+        /** 終了が[time]より後の最初の番組。programsは重ならず開始時刻順の前提 */
+        fun firstEndingAfter(programs: List<Program>, time: Long): Int {
+            var low = 0
+            var high = programs.size
+            while (low < high) {
+                val mid = (low + high) / 2
+                if (programs[mid].endAt <= time) low = mid + 1 else high = mid
+            }
+            return low
+        }
+    }
+}

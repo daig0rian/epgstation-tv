@@ -1,0 +1,416 @@
+package com.njm2360.epgstationtv
+
+import android.content.Context
+import android.content.Intent
+import android.graphics.Color
+import android.os.Bundle
+import android.text.TextUtils
+import android.util.Log
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.View
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+import androidx.appcompat.app.AppCompatActivity
+import com.njm2360.epgstationtv.EpgGridView.Companion.HOUR
+import java.util.Calendar
+
+/** 予約一覧。毎週一覧と予約重複確認も同じ行の形で並べる */
+class ReserveListActivity : AppCompatActivity() {
+
+    private enum class Mode(val title: String) { LIST("予約一覧"), WEEKLY("毎週一覧"), CONFLICT("予約重複確認") }
+
+    private class RowViews(
+        val root: LinearLayout,
+        val bar: View,
+        val dateTime: TextView,
+        val channel: TextView,
+        val name: TextView,
+        val repeatMark: TextView,
+        val statusMark: TextView,
+        val methodMark: TextView,
+    )
+
+    /** [reserve]は予約が0件の毎週予約の行ではnull。[repeatRule]は予約一覧の毎週予約の行だけ。日時と番組名は表示用で、予約の値とは限らない */
+    private class Row(
+        val reserve: Reserve?,
+        val repeatRule: Rule?,
+        val channelId: Long,
+        val startAt: Long,
+        val endAt: Long,
+        val name: String,
+        val seriesEnd: Boolean = false,
+    ) {
+        constructor(r: Reserve, repeatRule: Rule? = null) : this(r, repeatRule, r.channelId, r.startAt, r.endAt, r.name)
+
+        val key get() = repeatRule?.let { "rule${it.id}" } ?: "reserve${reserve!!.id}"
+    }
+
+    private val worker = Worker(this, TAG)
+
+    private lateinit var mode: Mode
+
+    /** 毎週一覧ではルール、予約重複確認では選んだ予約のID */
+    private var targetId = 0
+
+    /** 予約重複確認で並べる時間帯。選んだ予約を取り消した後も同じ時間帯を並べる */
+    private var conflictStart = 0L
+    private var conflictEnd = 0L
+
+    /** 予約できなかった番組。予約し直せたら0にする */
+    private var refusedProgramId = 0L
+
+    private var channels = emptyMap<Long, Channel>()
+    private var rules = emptyMap<Int, Rule>()
+    private var rows = emptyList<Row>()
+    private var cursor = 0
+    // 予約重複確認は上の文に番組名が入ると4行になる場合がある
+    private val pageSize get() = if (mode == Mode.CONFLICT) 6 else 8
+
+    private lateinit var pageText: TextView
+    private lateinit var remainingText: TextView
+    private lateinit var titleText: TextView
+    private lateinit var countText: TextView
+    private lateinit var messageText: TextView
+    private val rowViews = mutableListOf<RowViews>()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        mode = Mode.valueOf(intent.getStringExtra(EXTRA_MODE) ?: Mode.LIST.name)
+        targetId = intent.getIntExtra(EXTRA_ID, 0)
+        conflictStart = intent.getLongExtra(EXTRA_START, 0L)
+        conflictEnd = intent.getLongExtra(EXTRA_END, 0L)
+        refusedProgramId = intent.getLongExtra(EXTRA_PROGRAM_ID, 0L)
+        buildViews()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // 毎週一覧と予約重複確認で変えた予約を反映する
+        load()
+    }
+
+    private fun load() {
+        worker.execute {
+            try {
+                val newChannels = channels.ifEmpty { Api.channels() }
+                val reserves = Api.reserves().sortedBy { it.startAt }
+                val newRules = Api.rules().associateBy { it.id }
+                val newRows = when (mode) {
+                    Mode.LIST -> listRows(reserves, newRules)
+                    Mode.WEEKLY -> reserves.filter { it.ruleId == targetId }.map { Row(it) }
+                    Mode.CONFLICT -> reserves.filter { it.startAt < conflictEnd && it.endAt > conflictStart }.map { Row(it) }
+                }
+                val available = Api.storageAvailableOrNull()
+                worker.post {
+                    remainingText.showRemaining(available)
+                    val key = rows.getOrNull(cursor)?.key ?: if (mode == Mode.CONFLICT) "reserve$targetId" else null
+                    channels = newChannels
+                    rules = newRules
+                    rows = newRows
+                    val index = rows.indexOfFirst { it.key == key }
+                    cursor = if (index >= 0) index else cursor.coerceIn(0, (rows.size - 1).coerceAtLeast(0))
+                    render()
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "load failed", e)
+                worker.post { messageText.showMessage("予約一覧を取得できません") }
+            }
+        }
+    }
+
+    /** 毎週予約は1件1行で次の回を出す。おまかせ予約は回ごとに1行。workerで呼ぶ */
+    private fun listRows(reserves: List<Reserve>, rules: Map<Int, Rule>): List<Row> {
+        fun repeatRule(r: Reserve) = rules[r.ruleId]?.takeIf { ReserveType.of(it).isRepeat }
+        val (repeat, others) = reserves.partition { repeatRule(it) != null }
+        // reservesは開始日時順なので、ルールごとの先頭が次の回
+        val byRule = repeat.groupBy { it.ruleId }
+        val nextRows = byRule.values.map { Row(it.first(), repeatRule(it.first())) }
+        val emptyRows = rules.values.filter { it.enable && ReserveType.of(it).isRepeat && it.id !in byRule }.map { emptyRuleRow(it) }
+        return (emptyRows + nextRows + others.map { Row(it) }).sortedBy { it.startAt }
+    }
+
+    /** 次の時間帯に放送する番組を出す。番組表に無い場合は時間帯と最後に録画した番組名。workerで呼ぶ */
+    private fun emptyRuleRow(rule: Rule): Row {
+        val channelId = rule.channelId!!
+        val start = nextRuleTime(rule)
+        val end = start + rule.rangeHours!! * HOUR
+        val lastName = Api.lastRecorded(rule.id)?.name ?: rule.keyword
+        val seriesEnd = "[終]" in lastName
+        // 時間帯と重なる時間が最も長い番組
+        val program = Api.programs(channelId, start).filter { it.startAt < end && it.endAt > start }
+            .maxByOrNull { minOf(it.endAt, end) - maxOf(it.startAt, start) }
+            ?: return Row(null, rule, channelId, start, end, lastName, seriesEnd)
+        return Row(null, rule, channelId, program.startAt, program.endAt, program.name, seriesEnd)
+    }
+
+    /** 現在時刻より後に始まる最初の時間帯の開始日時 */
+    private fun nextRuleTime(rule: Rule): Long {
+        val now = System.currentTimeMillis()
+        val c = Calendar.getInstance().apply {
+            timeInMillis = floorHour(now)
+            set(Calendar.HOUR_OF_DAY, rule.startHour!!)
+        }
+        repeat(8) { if (c.timeInMillis <= now || rule.week and dayBit(c.timeInMillis) == 0) c.add(Calendar.DAY_OF_MONTH, 1) }
+        return c.timeInMillis
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event)
+        val page = cursor / pageSize
+        val row = rows.getOrNull(cursor)
+        when (event.keyCode) {
+            KeyEvent.KEYCODE_DPAD_UP -> moveCursor(cursor - 1)
+            KeyEvent.KEYCODE_DPAD_DOWN -> moveCursor(cursor + 1)
+            KeyEvent.KEYCODE_MEDIA_REWIND -> moveCursor((page - 1) * pageSize)
+            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> moveCursor((page + 1) * pageSize)
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> row?.let { select(it) }
+            KeyEvent.KEYCODE_MENU -> if (mode == Mode.LIST) row?.let { showSubmenu(it) }
+            else -> return super.dispatchKeyEvent(event)
+        }
+        return true
+    }
+
+    private fun moveCursor(index: Int) {
+        if (index !in rows.indices) return
+        cursor = index
+        render()
+    }
+
+    private fun typeOf(row: Row) = row.repeatRule?.let { ReserveType.of(it) } ?: ReserveType.of(row.reserve!!, rules[row.reserve.ruleId])
+
+    private fun select(row: Row) {
+        val rule = row.repeatRule
+        val r = row.reserve
+        val run = { action: () -> Unit -> update(row.key, action) }
+        if (rule != null) return showMenu(null, listOf(
+            "修正" to { showReserveChange(r, rule, run) },
+            "毎週一覧" to { startActivity(screenIntent(this, Mode.WEEKLY, rule.id)) },
+        ))
+        r!!
+        when {
+            mode == Mode.LIST && typeOf(row) == ReserveType.SINGLE -> showMenu(null, listOf("修正" to { showReserveChange(r, null, run) }))
+            mode == Mode.LIST -> showReserveEdit(r, rules[r.ruleId], run)
+            mode == Mode.WEEKLY && r.isConflict -> startActivity(conflictIntent(this, r))
+            mode == Mode.WEEKLY -> showMenu(null, listOf(skipItem(r)))
+            else -> {
+                val type = typeOf(row)
+                val rule = rules[r.ruleId]
+                showMenu("予約修正", listOfNotNull(
+                    ("修正" to { showReserveChange(r, rule, run) }).takeIf { type.canChange(rule) },
+                    ("取り消し" to { confirmCancel(r.name) { update("reserve=${r.id}") { Api.deleteReserve(r.id) } } }).takeUnless { r.isSkip },
+                    r.ruleId?.let { skipItem(r) },
+                ), message = reserveSummary(r, type))
+            }
+        }
+    }
+
+    private fun skipItem(r: Reserve) =
+        if (r.isSkip) "予約実行入" to { update("reserve=${r.id}") { Api.unskipReserve(r.id) } }
+        else "予約実行切" to { update("reserve=${r.id}") { Api.deleteReserve(r.id) } }
+
+    private fun showSubmenu(row: Row) {
+        val r = row.reserve
+        val items = mutableListOf<Pair<String, () -> Unit>>()
+        if (r != null) items += "番組内容" to {
+            showDescription(r.name, "${formatPeriod(r.startAt, r.endAt)}  ${channels[r.channelId]?.name.orEmpty()}", r.description, r.extended)
+        }
+        if (r?.ruleId != null) items += skipItem(r)
+        items += "予約取り消し" to {
+            val cancel = if (r == null) "rule=${row.repeatRule!!.id}" to { Api.disableRule(row.repeatRule.id) }
+            else "reserve=${r.id}" to { cancelReserve(r, typeOf(row)) }
+            confirmCancel(row.name) { update(cancel.first, cancel.second) }
+        }
+        showMenu("サブメニュー", items)
+    }
+
+    private fun update(target: String, action: () -> Unit) = worker.update("予約を変更できません", {
+        action()
+        Log.i(TAG, "edited $target")
+        if (refusedProgramId != 0L) reserveRefused()
+    }, ::load)
+
+    /** 予約できなかった番組を予約し直す。チューナーが空くかはEPGStationが判断するので、断られた場合は次の変更で再び試す。workerで呼ぶ */
+    private fun reserveRefused() {
+        val text = try {
+            Api.addReserve(refusedProgramId)
+            Log.i(TAG, "reserved refused program=$refusedProgramId")
+            refusedProgramId = 0L
+            "「${intent.getStringExtra(EXTRA_NAME)}」を予約しました"
+        } catch (e: ReserveConflictException) {
+            return
+        } catch (e: Exception) {
+            Log.e(TAG, "reserve refused program failed", e)
+            "予約できません"
+        }
+        worker.post { Toast.makeText(this, text, Toast.LENGTH_LONG).show() }
+    }
+
+    // ----表示----
+
+    private fun buildViews() {
+        pageText = label(17f).apply { gravity = Gravity.END }
+        remainingText = label(HEADER_TEXT_SP)
+        messageText = label(20f).apply { setPadding(dp(8), dp(24), 0, 0) }
+        val list = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            if (mode == Mode.CONFLICT) addView(label(17f).apply {
+                // 予約できなかった番組は一覧に無いので、番組を文で示す
+                val target = if (targetId == 0) "${formatReservePeriod(conflictStart, conflictEnd)}の「${intent.getStringExtra(EXTRA_NAME)}」" else "選択中の予約"
+                text = "${target}と時間帯が重なる予約を表示しています。\n重複を解消するには、いずれかの予約を取り消してください。"
+                linePitch(22)
+                setPadding(dp(8), 0, 0, dp(8))
+            })
+            addView(messageText)
+        }
+        repeat(pageSize) {
+            val views = buildRow()
+            rowViews += views
+            list.addView(views.root)
+        }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(list, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+            addView(pageText, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        }
+        val keys = if (mode == Mode.LIST) keyGuide(
+            Key.OK to "決定", Key.REWIND to "前ページ", Key.FAST_FORWARD to "次ページ",
+            Key.MENU to "サブメニュー", Key.BACK to "戻る",
+        ) else keyGuide(Key.OK to "決定", Key.REWIND to "前ページ", Key.BACK to "戻る", Key.FAST_FORWARD to "次ページ")
+        countText = label(16f).apply {
+            gravity = Gravity.END
+            linePitch(18)
+        }
+        titleText = screenTitle(mode.title)
+        val title = FrameLayout(this).apply {
+            addView(titleText, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.START or Gravity.TOP))
+            if (mode == Mode.LIST) addView(LinearLayout(this@ReserveListActivity).apply {
+                addView(label(16f).apply {
+                    text = "予約登録数\nおまかせ予約"
+                    linePitch(18)
+                })
+                addView(countText, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { leftMargin = dp(16) })
+            }, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER_HORIZONTAL or Gravity.TOP))
+        }
+        // 2行の件数の1行目を画面名にそろえ、2行目は下に出す
+        setContentView(screen(header(title, remainingText).apply { gravity = Gravity.TOP }, content, keys))
+        messageText.showMessage("読み込み中")
+    }
+
+    private fun buildRow(): RowViews {
+        fun separator() = View(this).apply { setBackgroundColor(ROW_LINE_COLOR) }
+        fun twoLines(widthDp: Int) = label(17f).apply {
+            gravity = Gravity.CENTER
+            maxLines = 2
+            linePitch(19)
+            layoutParams = LinearLayout.LayoutParams(dp(widthDp), MATCH_PARENT)
+        }
+        fun mark() = label(16f, Color.WHITE).apply {
+            gravity = Gravity.CENTER
+            maxLines = 2
+            linePitch(17)
+            layoutParams = LinearLayout.LayoutParams(dp(MARK_WIDTH), dp(36)).apply { leftMargin = dp(6) }
+        }
+        val dateTime = twoLines(150)
+        val channel = twoLines(72)
+        val name = label(17f).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            maxLines = 2
+            linePitch(19)
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        val repeatMark = mark()
+        val statusMark = mark()
+        val methodMark = mark()
+        val bar = View(this)
+        val root = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            visibility = View.GONE
+            setPadding(0, 0, dp(8), 0)
+            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, dp(44)).apply { bottomMargin = dp(3) }
+            addView(bar, LinearLayout.LayoutParams(dp(8), MATCH_PARENT))
+            addView(dateTime)
+            addView(separator(), LinearLayout.LayoutParams(dp(1), MATCH_PARENT))
+            addView(channel)
+            addView(separator(), LinearLayout.LayoutParams(dp(1), MATCH_PARENT))
+            addView(name, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f).apply { setMargins(dp(12), 0, dp(6), 0) })
+            addView(repeatMark)
+            addView(statusMark)
+            addView(methodMark)
+        }
+        return RowViews(root, bar, dateTime, channel, name, repeatMark, statusMark, methodMark)
+    }
+
+    private fun render() {
+        val page = cursor / pageSize
+        pageText.text = formatPage(cursor, rows.size, pageSize)
+        val auto = rows.count { typeOf(it) == ReserveType.AUTO }
+        countText.text = "${rows.size - auto}\n$auto"
+        if (mode == Mode.WEEKLY) rules[targetId]?.let { titleText.text = "${mode.title}　${it.keyword}" }
+        if (rows.isEmpty()) messageText.showMessage("予約がありません") else messageText.visibility = View.GONE
+        rowViews.forEachIndexed { i, views ->
+            val row = rows.getOrNull(page * pageSize + i)
+            if (row == null) {
+                views.root.visibility = View.GONE
+                return@forEachIndexed
+            }
+            views.root.visibility = View.VISIBLE
+            views.root.setBackgroundColor(if (page * pageSize + i == cursor) CURSOR_COLOR else ROW_COLOR)
+            views.bar.setBackgroundColor(if (mode == Mode.CONFLICT && row.reserve?.id == targetId) MARK_BLUE else 0xFF3C4044.toInt())
+            views.dateTime.text = TextUtils.concat(formatDateColored(row.startAt, "M月d日(E)"), "\n${formatTime(row.startAt)}～${formatTime(row.endAt)}")
+            views.channel.text = "地上D\n${channels[row.channelId]?.number.orEmpty()}"
+            views.name.text = row.name
+            val type = typeOf(row)
+            setMark(views.repeatMark, type.mark, MARK_BLUE)
+            val r = row.reserve
+            when {
+                r == null -> setMark(views.statusMark, "", MARK_BLUE)
+                r.isSkip -> setMark(views.statusMark, "実行切", MARK_GREY)
+                r.isConflict -> setMark(views.statusMark, "重複", MARK_RED)
+                else -> setMark(views.statusMark, "録画\n可能", MARK_BLUE)
+            }
+            when {
+                row.seriesEnd -> setMark(views.methodMark, "シリーズ\n終了", MARK_RED)
+                type == ReserveType.AUTO -> setMark(views.methodMark, "おまかせ\n予約", MARK_BLUE)
+                else -> setMark(views.methodMark, "番組\n予約", MARK_BLUE)
+            }
+        }
+    }
+
+    /** [text]が空の場合は欄を空ける。四角に入らない文字は横に縮める */
+    private fun setMark(view: TextView, text: String, color: Int) {
+        view.visibility = if (text.isEmpty()) View.INVISIBLE else View.VISIBLE
+        view.text = text
+        view.background = rounded(color, 2)
+        view.textScaleX = 1f
+        val widest = text.lines().maxOf { view.paint.measureText(it) }
+        view.textScaleX = minOf(1f, (dp(MARK_WIDTH) - dp(4)) / widest.coerceAtLeast(1f))
+    }
+
+    companion object {
+        private const val TAG = "ReserveList"
+        private const val EXTRA_MODE = "mode"
+        private const val EXTRA_ID = "id"
+        private const val EXTRA_START = "start"
+        private const val EXTRA_END = "end"
+        private const val EXTRA_NAME = "name"
+        private const val EXTRA_PROGRAM_ID = "program_id"
+        private const val MARK_WIDTH = 40
+
+        private fun screenIntent(context: Context, mode: Mode, id: Int) =
+            Intent(context, ReserveListActivity::class.java).putExtra(EXTRA_MODE, mode.name).putExtra(EXTRA_ID, id)
+
+        private fun conflictIntent(context: Context, startAt: Long, endAt: Long, reserveId: Int) =
+            screenIntent(context, Mode.CONFLICT, reserveId).putExtra(EXTRA_START, startAt).putExtra(EXTRA_END, endAt)
+
+        /** [r]と時間帯が重なる予約を並べる */
+        fun conflictIntent(context: Context, r: Reserve) = conflictIntent(context, r.startAt, r.endAt, r.id)
+
+        /** 予約できなかった[p]と時間帯が重なる予約を並べる */
+        fun conflictIntent(context: Context, p: Program) = conflictIntent(context, p.startAt, p.endAt, 0).putExtra(EXTRA_NAME, p.name).putExtra(EXTRA_PROGRAM_ID, p.id)
+    }
+}

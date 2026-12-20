@@ -1,0 +1,315 @@
+package com.njm2360.epgstationtv
+
+import android.content.Context
+import android.content.Intent
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.text.TextUtils
+import android.util.Log
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.View
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.view.WindowManager
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.TextView
+import androidx.annotation.OptIn
+import androidx.appcompat.app.AppCompatActivity
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.ui.PlayerView
+
+@OptIn(UnstableApi::class)
+class PlaybackActivity : AppCompatActivity() {
+
+    private lateinit var player: ExoPlayer
+    private lateinit var store: ViewingStore
+    private val handler = Handler(Looper.getMainLooper())
+    private var recordedId = 0
+    private var ended = false
+    private var started = false
+
+    /** 正は早送り、負は早戻しの段。0は通常再生 */
+    private var trickLevel = 0
+    private var stepAt = 0L
+
+    private lateinit var timeBar: View
+    private lateinit var stateText: TextView
+    private lateinit var elapsedText: TextView
+    private lateinit var durationText: TextView
+    private lateinit var progress: ProgressBar
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        store = ViewingStore(this)
+        recordedId = intent.getIntExtra(EXTRA_RECORDED_ID, 0)
+
+        val playerView = PlayerView(this).apply { useController = false }
+        val root = FrameLayout(this)
+        root.addView(playerView, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        timeBar = buildTimeBar(intent.getStringExtra(EXTRA_NAME).orEmpty())
+        root.addView(timeBar, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM))
+        setContentView(root)
+
+        // 録画のMPEG-2はインターレースで、Fire TVのハードウェアデコーダがインターレース解除する
+        // OkHttpを使う理由とRangeの区切り方はChunkedRangeDataSourceを参照
+        val http = ChunkedRangeDataSource.Factory(OkHttpDataSource.Factory(Api.http))
+        player = ExoPlayer.Builder(this)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(http, BroadcastTsExtractorsFactory()))
+            .build()
+        playerView.player = player
+        player.addListener(object : Player.Listener {
+            override fun onPlaybackStateChanged(state: Int) {
+                // 映像が出る前に消えないように、最初のSTATE_READYから5秒表示する
+                if (state == Player.STATE_READY && !started) {
+                    started = true
+                    showTimeBar()
+                }
+                if (state == Player.STATE_ENDED) {
+                    Log.i(TAG, "ended")
+                    ended = true
+                    store.clearPosition(recordedId)
+                    store.setWatched(recordedId)
+                    finish()
+                }
+            }
+
+            override fun onRenderedFirstFrame() {
+                // シーク後の最初のコマが出てから次のシークを出す。一定間隔だとコマが出る前に次のシークで上書きされ、画面が止まる
+                if (isStepping()) {
+                    handler.removeCallbacks(step)
+                    handler.postDelayed(step, (FRAME_INTERVAL_MS - (SystemClock.elapsedRealtime() - stepAt)).coerceAtLeast(0))
+                }
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                Log.e(TAG, "player error", error)
+                stateText.text = "再生できません"
+                showTimeBar()
+            }
+        })
+
+        val start = if (intent.getBooleanExtra(EXTRA_FROM_START, false)) 0 else store.position(recordedId)
+        Log.i(TAG, "play recorded=$recordedId start=${formatDuration(start)}")
+        player.setMediaItem(MediaItem.fromUri(Api.videoUrl(intent.getIntExtra(EXTRA_VIDEO_ID, 0))), start)
+        player.prepare()
+        player.playWhenReady = true
+        showTimeBar()
+    }
+
+    private fun buildTimeBar(name: String): View {
+        val title = label(22f).apply {
+            this.text = name
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        stateText = label(20f).apply {
+            setTextColor(Color.WHITE)
+            background = rounded(MARK_BLUE, 3)
+            setPadding(dp(12), dp(3), dp(12), dp(3))
+        }
+        elapsedText = label(20f)
+        durationText = label(20f)
+        progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 1000
+            progressTintList = ColorStateList.valueOf(MARK_BLUE)
+            progressBackgroundTintList = ColorStateList.valueOf(0xFF8E9399.toInt())
+        }
+
+        val top = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(stateText)
+            addView(title, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { leftMargin = dp(16) })
+        }
+        val bottom = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(elapsedText)
+            addView(progress, LinearLayout.LayoutParams(0, dp(8), 1f).apply { setMargins(dp(16), 0, dp(16), 0) })
+            addView(durationText)
+        }
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xF2F4F5F6.toInt(), 0xF2C9CDD1.toInt()))
+            setPadding(dp(32), dp(16), dp(32), dp(20))
+            addView(top)
+            addView(bottom, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(8) })
+            visibility = View.GONE
+        }
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event)
+        when (event.keyCode) {
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE ->
+                if (trickLevel != 0) setTrickLevel(0) else {
+                    player.playWhenReady = !player.playWhenReady
+                    showTimeBar()
+                }
+            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> setTrickLevel(if (trickLevel > 0) minOf(trickLevel + 1, RATES.size) else 1)
+            KeyEvent.KEYCODE_MEDIA_REWIND -> setTrickLevel(if (trickLevel < 0) maxOf(trickLevel - 1, -RATES.size) else -1)
+            KeyEvent.KEYCODE_DPAD_RIGHT -> seekBy(30_000)
+            KeyEvent.KEYCODE_DPAD_LEFT -> seekBy(-10_000)
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN ->
+                if (timeBar.visibility == View.VISIBLE) hideTimeBar.run() else showTimeBar()
+            else -> return super.dispatchKeyEvent(event)
+        }
+        return true
+    }
+
+    private fun seekBy(deltaMs: Long) {
+        if (trickLevel != 0) setTrickLevel(0)
+        val duration = player.duration.takeIf { it != C.TIME_UNSET } ?: Long.MAX_VALUE
+        val target = (player.currentPosition + deltaMs).coerceIn(0, duration)
+        Log.i(TAG, "seek ${formatDuration(player.currentPosition)} -> ${formatDuration(target)}")
+        player.seekTo(target)
+        showTimeBar()
+    }
+
+    /** 早戻しは負 */
+    private fun trickRate() = when {
+        trickLevel > 0 -> RATES[trickLevel - 1]
+        trickLevel < 0 -> -RATES[-trickLevel - 1]
+        else -> 1f
+    }
+
+    /** 速度指定は8〜10倍を超えると読み込みが追いつかずに止まり、逆再生もできない。範囲外の段は一時停止のままシークを繰り返す（一時停止中もシーク後の1コマは出る） */
+    private fun isStepping() = trickRate() !in 1f..MAX_SPEED
+
+    private fun setTrickLevel(level: Int) {
+        Log.i(TAG, "trick level $trickLevel -> $level")
+        trickLevel = level
+        handler.removeCallbacks(step)
+        // 音声トラックを止める。音量0だけだとAACデコーダが再生クロックを進めてしまい、速度が上がらない
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, level != 0).build()
+        if (isStepping()) {
+            player.playbackParameters = PlaybackParameters.DEFAULT
+            player.playWhenReady = false
+            stepAt = SystemClock.elapsedRealtime() - FRAME_INTERVAL_MS
+            step.run()
+        } else {
+            player.playbackParameters = PlaybackParameters(trickRate())
+            player.playWhenReady = true
+        }
+        showTimeBar()
+    }
+
+    /** 前回のシークからの経過時間×段の速さだけ進める。端に着いたら通常再生に戻す */
+    private val step: Runnable = Runnable {
+        val now = SystemClock.elapsedRealtime()
+        val duration = player.duration.takeIf { it != C.TIME_UNSET } ?: Long.MAX_VALUE
+        val target = (player.currentPosition + (trickRate() * (now - stepAt)).toLong()).coerceIn(0, duration)
+        stepAt = now
+        player.seekTo(target)
+        // 最初のコマが出ない場合に止まらないよう、一定時間で次のシークを出す
+        handler.postDelayed(step, STEP_TIMEOUT_MS)
+        if (target == 0L || target == duration) setTrickLevel(0)
+    }
+
+    /** 最初のSTATE_READYまでと、一時停止中・早送り/早戻し中・エラー後は消さない */
+    private fun showTimeBar() {
+        timeBar.visibility = View.VISIBLE
+        updateTimeBar()
+        handler.removeCallbacks(hideTimeBar)
+        if (started && player.playerError == null && player.playWhenReady && trickLevel == 0) handler.postDelayed(hideTimeBar, TIME_BAR_MS)
+    }
+
+    private val hideTimeBar: Runnable = Runnable {
+        handler.removeCallbacks(hideTimeBar)
+        timeBar.visibility = View.GONE
+    }
+
+    private fun updateTimeBar() {
+        if (player.playerError == null) stateText.text = when {
+            // 段の位置を塗る。早送り4段目は▷▷▷▶▷
+            trickLevel > 0 -> (1..RATES.size).joinToString("") { if (it == trickLevel) "▶" else "▷" }
+            trickLevel < 0 -> (RATES.size downTo 1).joinToString("") { if (it == -trickLevel) "◀" else "◁" }
+            player.playWhenReady -> "▶"
+            else -> "❚❚"
+        }
+        val position = player.currentPosition
+        val duration = player.duration
+        elapsedText.text = formatDuration(position)
+        durationText.text = if (duration == C.TIME_UNSET) "--:--" else formatDuration(duration)
+        progress.progress = if (duration > 0) (position * 1000 / duration).toInt() else 0
+    }
+
+    private val ticker = object : Runnable {
+        override fun run() {
+            if (timeBar.visibility == View.VISIBLE) updateTimeBar()
+            handler.postDelayed(this, TIME_TEXT_INTERVAL_MS)
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        handler.post(ticker)
+    }
+
+    override fun onStop() {
+        handler.removeCallbacks(ticker)
+        // 早送り・早戻しを止めて音声と速度を戻す。復帰時は一時停止にしておく
+        if (trickLevel != 0) setTrickLevel(0)
+        player.playWhenReady = false
+        if (!ended) {
+            val position = player.currentPosition
+            Log.i(TAG, "stop at ${formatDuration(position)}")
+            store.savePosition(recordedId, position)
+            if (position >= WATCHED_MS) store.setWatched(recordedId)
+        }
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        handler.removeCallbacksAndMessages(null)
+        player.release()
+        super.onDestroy()
+    }
+
+    companion object {
+        private const val TAG = "Playback"
+        private const val EXTRA_RECORDED_ID = "recorded_id"
+        private const val EXTRA_VIDEO_ID = "video_id"
+        private const val EXTRA_NAME = "name"
+        private const val EXTRA_FROM_START = "from_start"
+        private const val TIME_BAR_MS = 5_000L
+        /** 短くすると早送り中に数字が読めない */
+        private const val TIME_TEXT_INTERVAL_MS = 500L
+        private const val WATCHED_MS = 30_000L
+
+        /** 段ごとの倍速 */
+        private val RATES = listOf(2f, 10f, 30f, 60f, 120f)
+        private const val MAX_SPEED = 8f
+        /** シークを繰り返す段でのコマ更新の最短間隔 */
+        private const val FRAME_INTERVAL_MS = 400L
+        private const val STEP_TIMEOUT_MS = 1_500L
+
+        fun intent(context: Context, recorded: Recorded, fromStart: Boolean): Intent =
+            Intent(context, PlaybackActivity::class.java)
+                .putExtra(EXTRA_RECORDED_ID, recorded.id)
+                .putExtra(EXTRA_VIDEO_ID, recorded.videoFileId)
+                .putExtra(EXTRA_NAME, recorded.name)
+                .putExtra(EXTRA_FROM_START, fromStart)
+
+        fun formatDuration(ms: Long): String {
+            val s = ms / 1000
+            return "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60)
+        }
+    }
+}

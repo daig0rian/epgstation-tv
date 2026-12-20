@@ -1,0 +1,512 @@
+package com.njm2360.epgstationtv
+
+import android.app.Dialog
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.StateListDrawable
+import android.text.InputType
+import android.text.Spannable
+import android.text.SpannableString
+import android.text.TextUtils
+import android.text.style.ForegroundColorSpan
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.Window
+import android.view.View
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.view.inputmethod.EditorInfo
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextClock
+import android.widget.TextView
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+
+const val TEXT_COLOR = 0xFF000000.toInt()
+const val CURSOR_COLOR = 0xFFF5C342.toInt()
+const val ROW_COLOR = 0xFFEDEEEF.toInt()
+const val ROW_LINE_COLOR = 0xFF9CA1A6.toInt()
+const val BAND_COLOR = 0xFF4E5257.toInt()
+const val MARK_BLUE = 0xFF2C64B4.toInt()
+const val MARK_RED = 0xFFD2382C.toInt()
+const val MARK_GREEN = 0xFF2E8B45.toInt()
+const val MARK_GREY = 0xFF7B8085.toInt()
+private const val SATURDAY_COLOR = 0xFF1E5BC6.toInt()
+private const val SUNDAY_COLOR = 0xFFD0281E.toInt()
+
+fun Context.dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+
+fun Context.label(sizeSp: Float, color: Int = TEXT_COLOR) = TextView(this).apply {
+    textSize = sizeSp
+    setTextColor(color)
+    includeFontPadding = false
+}
+
+/** 行の送りを[pitchDp]にする。日本語のフォールバックフォントの行高で送りが広がるので、フォールバックの行高を使わない */
+fun TextView.linePitch(pitchDp: Int) {
+    isFallbackLineSpacing = false
+    lineHeight = context.dp(pitchDp)
+}
+
+fun Context.rounded(color: Int, radiusDp: Int, strokeColor: Int? = null) = GradientDrawable().apply {
+    setColor(color)
+    cornerRadius = dp(radiusDp).toFloat()
+    strokeColor?.let { setStroke(dp(1), it) }
+}
+
+/** 予約・録画の状態マーク */
+fun Context.mark(text: String, color: Int) = label(14f, Color.WHITE).apply {
+    this.text = text
+    gravity = Gravity.CENTER
+    background = rounded(color, 2)
+    setPadding(dp(4), dp(2), dp(4), dp(2))
+    minWidth = dp(24)
+    layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { rightMargin = dp(4) }
+}
+
+/** 上端に見出し、下端にキーガイドを置き、[content]を間に広げる */
+fun Context.screen(header: View, content: View, keyGuide: View) = LinearLayout(this).apply {
+    orientation = LinearLayout.VERTICAL
+    background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xFFF4F5F6.toInt(), 0xFFC9CDD1.toInt()))
+    addView(header, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { setMargins(dp(32), dp(14), dp(32), dp(6)) })
+    addView(content, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f).apply { setMargins(dp(32), 0, dp(32), dp(6)) })
+    addView(keyGuide, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+}
+
+/** 上端の画面名・HDD残量・時計の文字 */
+const val HEADER_TEXT_SP = 16f
+
+fun Context.screenTitle(text: CharSequence = "") = label(HEADER_TEXT_SP).apply {
+    this.text = text
+    maxLines = 1
+    ellipsize = TextUtils.TruncateAt.END
+}
+
+/** [status]は時計の左 */
+fun Context.header(title: View, status: View? = null) = LinearLayout(this).apply {
+    gravity = Gravity.BOTTOM
+    addView(title, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+    status?.let { addView(it, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { setMargins(dp(24), 0, dp(40), 0) }) }
+    addView(TextClock(this@header).apply {
+        format12Hour = "H:mm"
+        format24Hour = "H:mm"
+        textSize = HEADER_TEXT_SP
+        setTextColor(TEXT_COLOR)
+        includeFontPadding = false
+    })
+}
+
+enum class Key { OK, BACK, MENU, PLAY_PAUSE, REWIND, FAST_FORWARD, UP_DOWN, LEFT_RIGHT }
+
+typealias KeyEntries = List<Pair<Key, String>>
+
+// 表示中の画面のキーガイド。最後が最も手前の画面
+private val shownGuides = mutableListOf<LinearLayout>()
+
+/** 2段。画面で使えるキーだけを並べる。ポップアップの表示中はポップアップのキーに替わる */
+fun Context.keyGuide(vararg entries: Pair<Key, String>) = LinearLayout(this).apply {
+    orientation = LinearLayout.VERTICAL
+    background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xFF62666B.toInt(), BAND_COLOR))
+    setPadding(dp(40), dp(5), dp(40), dp(7))
+    showKeys(entries.toList())
+    addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+        override fun onViewAttachedToWindow(v: View) {
+            shownGuides += this@apply
+        }
+
+        override fun onViewDetachedFromWindow(v: View) {
+            shownGuides -= this@apply
+        }
+    })
+}
+
+/** 並べたキーはtagに持つ */
+private fun LinearLayout.showKeys(entries: KeyEntries) {
+    tag = entries
+    removeAllViews()
+    entries.chunked((entries.size + 1) / 2).forEach { row ->
+        addView(LinearLayout(context).apply {
+            row.forEach { (key, text) ->
+                addView(LinearLayout(context).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    addView(KeyIcon(context, key), LinearLayout.LayoutParams(context.dp(24), context.dp(18)))
+                    addView(context.label(16f, Color.WHITE).apply { this.text = text }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { leftMargin = context.dp(6) })
+                }, LinearLayout.LayoutParams(context.dp(220), context.dp(22)))
+            }
+        })
+    }
+}
+
+/** Fire TVリモコンのキーの図柄 */
+private class KeyIcon(context: Context, private val key: Key) : View(context) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val path = Path()
+
+    override fun onDraw(canvas: Canvas) {
+        val h = height.toFloat()
+        val cx = width / 2f
+        val cy = h / 2
+        val round = key == Key.OK || key == Key.BACK || key == Key.MENU || key == Key.UP_DOWN || key == Key.LEFT_RIGHT
+        paint.style = Paint.Style.FILL
+        paint.color = if (round) 0xFFE4E6E8.toInt() else MARK_BLUE
+        if (round) canvas.drawCircle(cx, cy, h / 2, paint) else canvas.drawRoundRect(RectF(0f, 0f, width.toFloat(), h), h / 6, h / 6, paint)
+        paint.color = if (round) 0xFF33373B.toInt() else Color.WHITE
+        val u = h / 10
+        path.reset()
+        when (key) {
+            Key.OK -> {
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = u
+                canvas.drawCircle(cx, cy, 3 * u, paint)
+            }
+            Key.BACK -> {
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = u
+                path.moveTo(cx - u, cy - 2.5f * u)
+                path.lineTo(cx + u, cy - 2.5f * u)
+                path.arcTo(RectF(cx - 1.5f * u, cy - 2.5f * u, cx + 3.5f * u, cy + 2.5f * u), -90f, 180f)
+                path.lineTo(cx - 2 * u, cy + 2.5f * u)
+                canvas.drawPath(path, paint)
+                paint.style = Paint.Style.FILL
+                path.reset()
+                triangle(cx - u, cy - 2.5f * u, -2.5f * u, 2 * u)
+                canvas.drawPath(path, paint)
+            }
+            Key.MENU -> for (dy in listOf(-2.5f, 0f, 2.5f)) canvas.drawRect(cx - 3 * u, cy + (dy - 0.5f) * u, cx + 3 * u, cy + (dy + 0.5f) * u, paint)
+            Key.UP_DOWN -> {
+                triangle(cx, cy - u, -3 * u, 3 * u, vertical = true)
+                triangle(cx, cy + u, 3 * u, 3 * u, vertical = true)
+                canvas.drawPath(path, paint)
+            }
+            Key.LEFT_RIGHT -> {
+                triangle(cx - u, cy, -3 * u, 3 * u)
+                triangle(cx + u, cy, 3 * u, 3 * u)
+                canvas.drawPath(path, paint)
+            }
+            Key.PLAY_PAUSE -> {
+                triangle(cx - 4 * u, cy, 3 * u, 3 * u)
+                canvas.drawPath(path, paint)
+                canvas.drawRect(cx + 0.5f * u, cy - 3 * u, cx + 1.7f * u, cy + 3 * u, paint)
+                canvas.drawRect(cx + 2.8f * u, cy - 3 * u, cx + 4f * u, cy + 3 * u, paint)
+            }
+            Key.REWIND -> {
+                triangle(cx, cy, -3.5f * u, 3 * u)
+                triangle(cx + 3.5f * u, cy, -3.5f * u, 3 * u)
+                canvas.drawPath(path, paint)
+            }
+            Key.FAST_FORWARD -> {
+                triangle(cx - 3.5f * u, cy, 3.5f * u, 3 * u)
+                triangle(cx, cy, 3.5f * u, 3 * u)
+                canvas.drawPath(path, paint)
+            }
+        }
+    }
+
+    /** 底辺の中点が([x], [y])、頂点が[length]先の三角形をpathに足す */
+    private fun triangle(x: Float, y: Float, length: Float, half: Float, vertical: Boolean = false) {
+        if (vertical) {
+            path.moveTo(x - half, y)
+            path.lineTo(x + half, y)
+            path.lineTo(x, y + length)
+        } else {
+            path.moveTo(x, y - half)
+            path.lineTo(x, y + half)
+            path.lineTo(x + length, y)
+        }
+        path.close()
+    }
+}
+
+/** フォーカス時は黄色 */
+fun Context.cursorBackground(normal: Int = Color.TRANSPARENT): Drawable = StateListDrawable().apply {
+    addState(intArrayOf(android.R.attr.state_focused), ColorDrawable(CURSOR_COLOR))
+    addState(intArrayOf(), ColorDrawable(normal))
+}
+
+/** ポップアップとまとめ番組の枠の背景 */
+fun Context.frameBackground(radiusDp: Int, strokeDp: Int) =
+    GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xFFF7F8F9.toInt(), 0xFFD8DBDE.toInt())).apply {
+        cornerRadius = dp(radiusDp).toFloat()
+        setStroke(dp(strokeDp), 0xFF5F6368.toInt())
+    }
+
+/** [keys]は表示中のキーガイドに出す。[heightDp]を指定した場合は[body]を[heightDp]まで広げる */
+private fun Context.popup(title: String?, body: View, widthDp: Int, keys: KeyEntries, heightDp: Int? = null): Dialog {
+    val panel = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        background = frameBackground(4, 2)
+        setPadding(dp(2), dp(2), dp(2), dp(10))
+        if (title != null) {
+            addView(label(18f, Color.WHITE).apply {
+                text = title
+                maxLines = 2
+                background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xFF6A6E73.toInt(), BAND_COLOR))
+                setPadding(dp(16), dp(8), dp(16), dp(8))
+            }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        }
+        addView(body, LinearLayout.LayoutParams(MATCH_PARENT, if (heightDp == null) WRAP_CONTENT else 0, 1f))
+    }
+    val guide = shownGuides.lastOrNull()
+    var before: KeyEntries? = null
+    return Dialog(this).apply {
+        requestWindowFeature(Window.FEATURE_NO_TITLE)
+        setContentView(panel)
+        window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        window?.setLayout(dp(widthDp), heightDp?.let { dp(it) } ?: WRAP_CONTENT)
+        window?.setDimAmount(0f)
+        // Dialogは表示と消去のリスナーをメッセージキューで順に呼ぶ。ポップアップを閉じて次を開いた場合も、閉じた側の復元の後に次のキーを出す
+        setOnShowListener {
+            @Suppress("UNCHECKED_CAST")
+            before = guide?.tag as KeyEntries?
+            guide?.showKeys(keys)
+        }
+        setOnDismissListener { before?.let { guide?.showKeys(it) } }
+    }
+}
+
+/** [select]は項目選択に使う十字キー。nullは項目が1つ */
+private fun popupKeys(select: Key?): KeyEntries =
+    listOfNotNull(select?.let { it to "項目選択" }, Key.OK to "決定", Key.BACK to "戻る")
+
+/** サブメニューと確認。[content]は項目の上に出す。[horizontal]は確認用の横並び。動作がnullの項目は灰色にしてカーソルを置かない */
+fun Context.showMenu(
+    title: String?,
+    items: List<Pair<String, (() -> Unit)?>>,
+    message: String? = null,
+    focus: Int = 0,
+    horizontal: Boolean = message != null,
+    content: View? = message?.let { text ->
+        label(17f).apply {
+            this.text = text
+            setPadding(dp(20), dp(16), dp(20), dp(4))
+            linePitch(22)
+        }
+    },
+) {
+    val list = LinearLayout(this).apply {
+        orientation = if (horizontal) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+        gravity = Gravity.CENTER_HORIZONTAL
+        setPadding(dp(12), dp(10), dp(12), 0)
+    }
+    val body = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        content?.let { addView(it) }
+        addView(list)
+    }
+    val select = if (items.count { it.second != null } < 2) null else if (horizontal) Key.LEFT_RIGHT else Key.UP_DOWN
+    val dialog = popup(title, body, if (content == null) 360 else 560, popupKeys(select))
+    val views = items.map { (text, action) ->
+        label(17f).apply {
+            this.text = text
+            isFocusable = action != null
+            if (action == null) setTextColor(0xFF9AA0A6.toInt())
+            background = cursorBackground(if (horizontal) 0xFFFFFFFF.toInt() else Color.TRANSPARENT)
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+            if (horizontal) {
+                gravity = Gravity.CENTER
+                minWidth = dp(140)
+            }
+            if (action != null) setOnClickListener {
+                dialog.dismiss()
+                action()
+            }
+        }
+    }
+    views.forEach {
+        list.addView(it, if (horizontal) LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { setMargins(dp(12), 0, dp(12), 0) }
+        else LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+    }
+    dialog.show()
+    (views.drop(focus) + views).firstOrNull { it.isFocusable }?.requestFocus()
+}
+
+/** [choices]がある場合は選択肢を並べ、[value]と同じものを塗る。[side]は左右キーで-1・1を受け取る */
+class SettingRow(val label: String, val value: () -> String, val choices: List<String>? = null, val side: ((Int) -> Unit)? = null)
+
+/** [onEnter]は項目の位置（[button]がある場合は[button]が0）を受け取り、trueで閉じる。戻り値は行の表示を更新する関数 */
+fun Context.showSettings(title: String, button: String?, rows: List<SettingRow>, onEnter: (Int) -> Boolean): () -> Unit {
+    val list = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(12), dp(10), dp(12), 0)
+    }
+    val keys = popupKeys(Key.UP_DOWN).toMutableList()
+    if (rows.any { it.side != null }) keys.add(1, Key.LEFT_RIGHT to "設定変更")
+    val dialog = popup(title, list, 640, keys)
+    val views = mutableListOf<View>()
+    var refresh = {}
+    if (button != null) views += label(17f).apply {
+        text = button
+        gravity = Gravity.CENTER
+        background = cursorBackground(0xFFFFFFFF.toInt())
+        setPadding(dp(16), dp(8), dp(16), dp(8))
+    }
+    val refreshers = rows.map { row ->
+        val cells = (row.choices ?: listOf("")).map {
+            label(17f).apply {
+                gravity = Gravity.CENTER
+                setPadding(0, dp(4), 0, dp(4))
+            }
+        }
+        views += LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            background = cursorBackground(ROW_COLOR)
+            setPadding(dp(16), dp(6), dp(8), dp(6))
+            addView(label(17f).apply { text = row.label }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            cells.forEach { addView(it, LinearLayout.LayoutParams(dp(300) / cells.size, WRAP_CONTENT)) }
+            setOnKeyListener { _, keyCode, event ->
+                val delta = when (keyCode) {
+                    KeyEvent.KEYCODE_DPAD_LEFT -> -1
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> 1
+                    else -> return@setOnKeyListener false
+                }
+                if (event.action == KeyEvent.ACTION_DOWN && row.side != null) {
+                    row.side.invoke(delta)
+                    refresh()
+                }
+                true
+            }
+        }
+        val update = {
+            val value = row.value()
+            cells.forEachIndexed { i, cell ->
+                val text = row.choices?.get(i) ?: value
+                cell.text = text
+                val selected = text == value
+                cell.setTextColor(if (selected) TEXT_COLOR else MARK_GREY)
+                cell.background = if (selected) rounded(0xFFFFFFFF.toInt(), 2, ROW_LINE_COLOR) else null
+            }
+        }
+        update
+    }
+    refresh = { refreshers.forEach { it() } }
+    views.forEachIndexed { i, view ->
+        view.isFocusable = true
+        view.setOnClickListener { if (onEnter(i)) dialog.dismiss() }
+        list.addView(view, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(if (i == 0 && button != null) 12 else 3) })
+    }
+    refresh()
+    dialog.show()
+    views.firstOrNull()?.requestFocus()
+    return refresh
+}
+
+/** 決定でFire TVの画面キーボードを開き、完了で[onDone]に入力を渡す */
+fun Context.showInput(title: String, initial: String, onDone: (String) -> Unit) {
+    val edit = EditText(this).apply {
+        setText(initial)
+        setSelection(initial.length)
+        textSize = 17f
+        setTextColor(TEXT_COLOR)
+        isSingleLine = true
+        // Fire TVの画面キーボードはURIの指定でも開くたびにかな入力で始まる。英字にはメニューキーで切り替える
+        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+        imeOptions = EditorInfo.IME_ACTION_DONE
+        background = cursorBackground(0xFFFFFFFF.toInt())
+        setPadding(dp(16), dp(8), dp(16), dp(8))
+    }
+    val body = FrameLayout(this).apply {
+        setPadding(dp(12), dp(10), dp(12), 0)
+        addView(edit)
+    }
+    val dialog = popup(title, body, 760, popupKeys(null))
+    edit.setOnEditorActionListener { _, actionId, _ ->
+        if (actionId != EditorInfo.IME_ACTION_DONE) return@setOnEditorActionListener false
+        dialog.dismiss()
+        onDone(edit.text.toString())
+        true
+    }
+    dialog.show()
+    edit.requestFocus()
+}
+
+/** 上下でスクロール、戻るキーで閉じる */
+fun Context.showText(title: String, text: String) {
+    val body = label(17f).apply {
+        this.text = text
+        linePitch(22)
+        setPadding(dp(20), dp(14), dp(20), dp(8))
+    }
+    // 十字キーでスクロールさせるため、ScrollViewにフォーカスを置く
+    val scroll = ScrollView(this).apply {
+        isFocusable = true
+        addView(body)
+    }
+    popup(title, scroll, 760, listOf(Key.UP_DOWN to "スクロール", Key.BACK to "戻る"), 420).show()
+    scroll.requestFocus()
+}
+
+/** [header]は日時と放送局の行 */
+fun Context.showDescription(name: String, header: String, description: String, extended: String) =
+    showText(name, listOf(header, description, extended).filter { it.isNotBlank() }.joinToString("\n\n"))
+
+/** 一覧の行の代わりに出す文 */
+fun TextView.showMessage(message: String) {
+    text = message
+    visibility = View.VISIBLE
+}
+
+/** 土曜は青、日曜は赤 */
+fun formatDateColored(ms: Long, pattern: String = "M/d(E)"): CharSequence {
+    val text = SpannableString(SimpleDateFormat(pattern, Locale.JAPAN).format(Date(ms)))
+    val color = when (Calendar.getInstance().apply { timeInMillis = ms }.get(Calendar.DAY_OF_WEEK)) {
+        Calendar.SATURDAY -> SATURDAY_COLOR
+        Calendar.SUNDAY -> SUNDAY_COLOR
+        else -> return text
+    }
+    val open = text.indexOf('(')
+    text.setSpan(ForegroundColorSpan(color), open, text.length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+    return text
+}
+
+fun formatDate(ms: Long): String = SimpleDateFormat("M/d(E)", Locale.JAPAN).format(Date(ms))
+
+fun formatTime(ms: Long): String = SimpleDateFormat("H:mm", Locale.JAPAN).format(Date(ms))
+
+fun formatPeriod(startAt: Long, endAt: Long) = "${formatDate(startAt)} ${formatTime(startAt)}～${formatTime(endAt)}"
+
+/** 予約の文の日時。「12月21日(月) 8:00～8:15」 */
+fun formatReservePeriod(startAt: Long, endAt: Long) =
+    "${SimpleDateFormat("M月d日(E)", Locale.JAPAN).format(Date(startAt))} ${formatTime(startAt)}～${formatTime(endAt)}"
+
+/** 正時に切り捨てる */
+fun floorHour(ms: Long) = Calendar.getInstance().apply {
+    timeInMillis = ms
+    set(Calendar.MINUTE, 0)
+    set(Calendar.SECOND, 0)
+    set(Calendar.MILLISECOND, 0)
+}.timeInMillis
+
+/** nullの場合は消す。10時間未満は赤 */
+fun TextView.showRemaining(bytes: Long?) {
+    if (bytes == null) {
+        text = ""
+        return
+    }
+    text = "HDD残量 ${formatRecordable(bytes)}"
+    // 明るい背景で読めるようMARK_REDより暗い赤
+    setTextColor(if (recordableMinutes(bytes) < 10 * 60) 0xFFB00000.toInt() else TEXT_COLOR)
+}
+
+// 地上波録画TSの実測レート16.0～16.6Mbpsの上限で割る
+private fun recordableMinutes(bytes: Long) = bytes * 8 / 16_600_000 / 60
+
+/** 録画できる時間（h:mm） */
+fun formatRecordable(bytes: Long): String {
+    val minutes = recordableMinutes(bytes)
+    return "%d:%02d".format(minutes / 60, minutes % 60)
+}
+
+fun formatPage(cursor: Int, count: Int, pageSize: Int) =
+    "ページ %03d/%03d".format(cursor / pageSize + 1, ((count + pageSize - 1) / pageSize).coerceAtLeast(1))

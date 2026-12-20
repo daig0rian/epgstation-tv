@@ -1,0 +1,389 @@
+package com.njm2360.epgstationtv
+
+import android.content.Context
+import android.content.SharedPreferences
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.util.Base64
+import android.util.Log
+import java.io.IOException
+import java.security.KeyStore
+import java.security.cert.CertificateFactory
+import java.util.concurrent.TimeUnit
+import javax.net.ssl.SSLContext
+import javax.net.ssl.TrustManagerFactory
+import javax.net.ssl.X509TrustManager
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
+
+class Recorded(
+    val id: Int,
+    val channelId: Long,
+    val startAt: Long,
+    val endAt: Long,
+    val name: String,
+    val description: String,
+    val extended: String,
+    val genre1: Int?,
+    val ruleId: Int?,
+    val isRecording: Boolean,
+    val isProtected: Boolean,
+    val thumbnailId: Int?,
+    val videoFileId: Int?,
+    val videoSize: Long,
+)
+
+class Program(
+    val id: Long,
+    val startAt: Long,
+    val endAt: Long,
+    val name: String,
+    val description: String,
+    val extended: String,
+    val genre1: Int?,
+    /** 「1080i」の形。無い場合は空 */
+    val videoResolution: String,
+    /** ARIBの音声のcomponent_type */
+    val audioComponentType: Int?,
+)
+
+/** [number]は3桁のチャンネル番号 */
+class Channel(val name: String, val number: String)
+
+/** 番組表の1列。programsは開始時刻順 */
+class Column(val channelId: Long, val name: String, val remoteControlKeyId: Int, val programs: List<Program>)
+
+class Reserve(
+    val id: Int,
+    val programId: Long?,
+    val ruleId: Int?,
+    val isSkip: Boolean,
+    val isConflict: Boolean,
+    val isOverlap: Boolean,
+    val channelId: Long,
+    val startAt: Long,
+    val endAt: Long,
+    val name: String,
+    val description: String,
+    val extended: String,
+)
+
+/** 条件はtimesの先頭だけを持つ。Web画面で作ったルールは放送局・時間帯が無いことがある */
+class Rule(
+    val id: Int,
+    val channelId: Long?,
+    val week: Int,
+    val startHour: Int?,
+    val rangeHours: Int?,
+    val keyword: String,
+    val enable: Boolean,
+)
+
+class ReserveConflictException : IOException("reserve conflict")
+
+/** 呼び出し元のスレッドで通信する。メインスレッドから呼ばないこと。API仕様はEPGStationの/api/docs（OpenAPI）にある */
+object Api {
+    private lateinit var prefs: SharedPreferences
+
+    @Volatile private var base = ""
+
+    // 再生（OkHttpDataSource）とも接続を共有する。設定変更時に作り直す
+    @Volatile var http: OkHttpClient = OkHttpClient()
+        private set
+
+    /** 通信より前にAppから呼ぶ */
+    fun load(context: Context) {
+        prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+        apply()
+    }
+
+    /** 例 https://host/epgstation。未設定は空 */
+    val serverUrl get() = prefs.getString(KEY_SERVER, "")!!
+
+    val hasCa get() = prefs.contains(KEY_CA)
+
+    /** http・https以外のURLはfalseを返して保存しない */
+    fun setServerUrl(url: String): Boolean {
+        val trimmed = url.trim().trimEnd('/')
+        if (trimmed.toHttpUrlOrNull() == null) return false
+        prefs.edit().putString(KEY_SERVER, trimmed).apply()
+        apply()
+        return true
+    }
+
+    /** PEMかDERを取得して保存する。空の場合は削除 */
+    fun importCa(url: String) {
+        if (url.isBlank()) {
+            prefs.edit().remove(KEY_CA).apply()
+        } else {
+            val bytes = http.newCall(Request.Builder().url(url.trim()).build()).execute().use {
+                if (!it.isSuccessful) throw IOException("HTTP ${it.code}")
+                it.body!!.bytes()
+            }
+            val ca = CertificateFactory.getInstance("X.509").generateCertificate(bytes.inputStream())
+            prefs.edit().putString(KEY_CA, Base64.encodeToString(ca.encoded, Base64.NO_WRAP)).apply()
+        }
+        apply()
+    }
+
+    private fun apply() {
+        base = "$serverUrl/api"
+        http = OkHttpClient.Builder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(15, TimeUnit.SECONDS)
+            .apply { trustManager()?.let { sslSocketFactory(SSLContext.getInstance("TLS").apply { init(null, arrayOf(it), null) }.socketFactory, it) } }
+            .build()
+    }
+
+    /** OSのCAに取り込んだCAを足す。取り込んだ証明書は中間CAでも信頼の起点になる。未取り込みの場合はnull（OkHttpの既定） */
+    private fun trustManager(): X509TrustManager? {
+        val encoded = prefs.getString(KEY_CA, null) ?: return null
+        val store = KeyStore.getInstance(KeyStore.getDefaultType()).apply { load(null) }
+        // AndroidCAStoreは読み取り専用なので複製してから足す
+        val system = KeyStore.getInstance("AndroidCAStore").apply { load(null) }
+        system.aliases().asSequence().forEach { store.setCertificateEntry(it, system.getCertificate(it)) }
+        store.setCertificateEntry("imported", CertificateFactory.getInstance("X.509").generateCertificate(Base64.decode(encoded, Base64.NO_WRAP).inputStream()))
+        val factory = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply { init(store) }
+        return factory.trustManagers.filterIsInstance<X509TrustManager>().first()
+    }
+
+    private const val KEY_SERVER = "server_url"
+    private const val KEY_CA = "ca"
+
+    fun videoUrl(videoFileId: Int) = "$base/videos/$videoFileId"
+
+    /** キーは放送局ID */
+    fun channels(): Map<Long, Channel> {
+        val array = JSONArray(get("/channels"))
+        return (0 until array.length()).associate {
+            val c = array.getJSONObject(it)
+            // 3桁番号 = リモコンキー番号×10 + サービスIDの下位3ビット + 1（ARIB TR-B14）
+            val number = c.optInt("remoteControlKeyId") * 10 + (c.getInt("serviceId") and 7) + 1
+            c.getLong("id") to Channel(c.getString("halfWidthName"), "%03d".format(number))
+        }
+    }
+
+    /** [startAt]から1日分。[startAt]に放送中の番組も含む */
+    fun programs(channelId: Long, startAt: Long): List<Program> {
+        val array = JSONArray(get("/schedules/$channelId?startAt=$startAt&days=1&isHalfWidth=true"))
+        if (array.length() == 0) return emptyList()
+        val programs = array.getJSONObject(0).getJSONArray("programs")
+        return (0 until programs.length()).map { parseProgram(programs.getJSONObject(it)) }
+    }
+
+    fun recorded(): List<Recorded> {
+        val records = JSONObject(get("/recorded?isHalfWidth=true&limit=10000")).getJSONArray("records")
+        return (0 until records.length()).map { parseRecorded(records.getJSONObject(it)) }
+    }
+
+    /** 録画用ストレージの空き容量（バイト） */
+    fun storageAvailable(): Long {
+        val items = JSONObject(get("/storages")).getJSONArray("items")
+        return (0 until items.length()).sumOf { items.getJSONObject(it).getLong("available") }
+    }
+
+    /** 取得失敗時はnull */
+    fun storageAvailableOrNull(): Long? = try {
+        storageAvailable()
+    } catch (e: Exception) {
+        Log.w("Storage", "storages failed: ${e.message}")
+        null
+    }
+
+    fun deleteRecorded(id: Int) = send(Request.Builder().url("$base/recorded/$id").delete().build())
+
+    fun setProtected(id: Int, protect: Boolean) {
+        val path = if (protect) "protect" else "unprotect"
+        send(Request.Builder().url("$base/recorded/$id/$path").put(ByteArray(0).toRequestBody()).build())
+    }
+
+    /** 地上波の番組表。1局1列（ネットワーク内でserviceIdが最小のテレビサービス）、リモコンキー番号順 */
+    fun schedules(startAt: Long, endAt: Long): List<Column> {
+        val array = JSONArray(get("/schedules?startAt=$startAt&endAt=$endAt&isHalfWidth=true&GR=true&BS=false&CS=false&SKY=false"))
+        return (0 until array.length()).map { array.getJSONObject(it) }
+            .filter { it.getJSONObject("channel").optInt("type") == 1 }
+            .groupBy { it.getJSONObject("channel").getInt("networkId") }.values
+            .map { schedules -> schedules.minBy { it.getJSONObject("channel").getInt("serviceId") } }
+            .sortedBy { it.getJSONObject("channel").optInt("remoteControlKeyId") }
+            .map { s ->
+                val channel = s.getJSONObject("channel")
+                val programs = s.getJSONArray("programs")
+                Column(
+                    channelId = channel.getLong("id"),
+                    name = channel.getString("name"),
+                    remoteControlKeyId = channel.optInt("remoteControlKeyId"),
+                    programs = (0 until programs.length()).map { parseProgram(programs.getJSONObject(it)) }.sortedBy { it.startAt },
+                )
+            }
+    }
+
+    fun reserves(): List<Reserve> {
+        val reserves = JSONObject(get("/reserves?type=all&isHalfWidth=true&limit=10000")).getJSONArray("reserves")
+        return (0 until reserves.length()).map { parseReserve(reserves.getJSONObject(it)) }
+    }
+
+    /** チューナーが空いていない番組は[ReserveConflictException]。EPGStationは500で応答し、本文のerrorsに理由を入れる */
+    fun addReserve(programId: Long) {
+        val body = JSONObject().put("programId", programId).put("allowEndLack", false).toString()
+        val request = Request.Builder().url("$base/reserves").post(body.toRequestBody("application/json".toMediaType())).build()
+        http.newCall(request).execute().use {
+            if (it.isSuccessful) return
+            if ("ReservationManageModelAddReserveConflict" in it.body!!.string()) throw ReserveConflictException()
+            throw IOException("HTTP ${it.code}")
+        }
+    }
+
+    /** 手動の予約は削除、ルール予約は除外になる */
+    fun deleteReserve(id: Int) = send(Request.Builder().url("$base/reserves/$id").delete().build())
+
+    /** 除外を解除する */
+    fun unskipReserve(id: Int) = send(Request.Builder().url("$base/reserves/$id/skip").delete().build())
+
+    /** 条件は[addRepeatRule]で決める */
+    fun addRule(channelId: Long, keyword: String, week: Int, startHour: Int, rangeHours: Int): Int {
+        val search = JSONObject()
+            .put("channelIds", JSONArray().put(channelId))
+            .put("times", JSONArray().put(JSONObject().put("week", week).put("start", startHour).put("range", rangeHours)))
+        if (keyword.isNotEmpty()) search.put("keyword", keyword).put("name", true)
+        val body = JSONObject()
+            .put("isTimeSpecification", false)
+            .put("searchOption", search)
+            .put("reserveOption", JSONObject().put("enable", true).put("allowEndLack", false).put("avoidDuplicate", false))
+            .toString()
+        val request = Request.Builder().url("$base/rules").post(body.toRequestBody("application/json".toMediaType())).build()
+        return http.newCall(request).execute().use {
+            if (!it.isSuccessful) throw IOException("HTTP ${it.code}")
+            JSONObject(it.body!!.string()).getInt("ruleId")
+        }
+    }
+
+    /** 無効にしたルールの予約はEPGStationが消す。取り消しに削除を使うと録画済み番組のruleIdが消え、まとめ番組がばらける */
+    fun disableRule(id: Int) = send(Request.Builder().url("$base/rules/$id/disable").put(ByteArray(0).toRequestBody()).build())
+
+    /** PUTはルール全体を置き換えるので、取得したルールの曜日だけ変えて送る */
+    fun setRuleWeek(id: Int, week: Int) {
+        val rule = JSONObject(get("/rules/$id"))
+        val times = rule.getJSONObject("searchOption").getJSONArray("times")
+        for (i in 0 until times.length()) times.getJSONObject(i).put("week", week)
+        send(Request.Builder().url("$base/rules/$id").put(rule.toString().toRequestBody("application/json".toMediaType())).build())
+    }
+
+    fun rules(): List<Rule> {
+        val rules = JSONObject(get("/rules?limit=10000")).getJSONArray("rules")
+        return (0 until rules.length()).map { parseRule(rules.getJSONObject(it)) }
+    }
+
+    /** EPGStationは録画日時の新しい順に返す */
+    fun lastRecorded(ruleId: Int): Recorded? {
+        val records = JSONObject(get("/recorded?ruleId=$ruleId&isHalfWidth=true&limit=1")).getJSONArray("records")
+        return if (records.length() > 0) parseRecorded(records.getJSONObject(0)) else null
+    }
+
+    private fun send(request: Request) {
+        http.newCall(request).execute().use { if (!it.isSuccessful) throw IOException("HTTP ${it.code}") }
+    }
+
+    /** 幅が[targetWidth]px以上を保つ範囲で縮小する */
+    fun thumbnail(thumbnailId: Int, targetWidth: Int): Bitmap? {
+        val request = Request.Builder().url("$base/thumbnails/$thumbnailId").build()
+        val bytes = http.newCall(request).execute().use {
+            if (!it.isSuccessful) throw IOException("HTTP ${it.code}")
+            it.body!!.bytes()
+        }
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        var sample = 1
+        while (bounds.outWidth / (sample * 2) >= targetWidth) sample *= 2
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+    }
+
+    fun logo(channelId: Long): Bitmap? {
+        val request = Request.Builder().url("$base/channels/$channelId/logo").build()
+        val bytes = http.newCall(request).execute().use {
+            if (!it.isSuccessful) throw IOException("HTTP ${it.code}")
+            it.body!!.bytes()
+        }
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+    }
+
+    private fun get(path: String): String {
+        val request = Request.Builder().url(base + path).build()
+        return http.newCall(request).execute().use {
+            if (!it.isSuccessful) throw IOException("HTTP ${it.code}")
+            it.body!!.string()
+        }
+    }
+
+    private fun parseRecorded(o: JSONObject): Recorded {
+        val thumbnails = o.optJSONArray("thumbnails")
+        val videoFiles = o.optJSONArray("videoFiles") ?: JSONArray()
+        val ts = (0 until videoFiles.length()).map { videoFiles.getJSONObject(it) }
+            .firstOrNull { it.getString("type") == "ts" }
+        return Recorded(
+            id = o.getInt("id"),
+            channelId = o.getLong("channelId"),
+            startAt = o.getLong("startAt"),
+            endAt = o.getLong("endAt"),
+            name = o.getString("name"),
+            description = o.stringOrEmpty("description"),
+            extended = o.stringOrEmpty("extended"),
+            genre1 = o.intOrNull("genre1"),
+            ruleId = o.intOrNull("ruleId"),
+            isRecording = o.getBoolean("isRecording"),
+            isProtected = o.getBoolean("isProtected"),
+            thumbnailId = if (thumbnails != null && thumbnails.length() > 0) thumbnails.getInt(0) else null,
+            videoFileId = ts?.getInt("id"),
+            videoSize = ts?.optLong("size") ?: 0,
+        )
+    }
+
+    private fun parseProgram(o: JSONObject) = Program(
+        id = o.getLong("id"),
+        startAt = o.getLong("startAt"),
+        endAt = o.getLong("endAt"),
+        name = o.getString("name"),
+        description = o.stringOrEmpty("description"),
+        extended = o.stringOrEmpty("extended"),
+        genre1 = o.intOrNull("genre1"),
+        videoResolution = o.stringOrEmpty("videoResolution"),
+        audioComponentType = o.intOrNull("audioComponentType"),
+    )
+
+    private fun parseReserve(o: JSONObject) = Reserve(
+        id = o.getInt("id"),
+        programId = if (o.isNull("programId")) null else o.getLong("programId"),
+        ruleId = o.intOrNull("ruleId"),
+        isSkip = o.getBoolean("isSkip"),
+        isConflict = o.getBoolean("isConflict"),
+        isOverlap = o.getBoolean("isOverlap"),
+        channelId = o.getLong("channelId"),
+        startAt = o.getLong("startAt"),
+        endAt = o.getLong("endAt"),
+        name = o.getString("name"),
+        description = o.stringOrEmpty("description"),
+        extended = o.stringOrEmpty("extended"),
+    )
+
+    private fun parseRule(o: JSONObject): Rule {
+        val search = o.getJSONObject("searchOption")
+        val time = search.optJSONArray("times")?.optJSONObject(0)
+        return Rule(
+            id = o.getInt("id"),
+            channelId = search.optJSONArray("channelIds")?.takeIf { it.length() > 0 }?.getLong(0),
+            week = time?.optInt("week") ?: 0,
+            startHour = time?.intOrNull("start"),
+            rangeHours = time?.intOrNull("range"),
+            keyword = search.stringOrEmpty("keyword"),
+            enable = o.getJSONObject("reserveOption").getBoolean("enable"),
+        )
+    }
+
+    // isNullはキーが無い場合もtrue
+    private fun JSONObject.intOrNull(key: String) = if (isNull(key)) null else getInt(key)
+    private fun JSONObject.stringOrEmpty(key: String) = if (isNull(key)) "" else getString(key)
+}
