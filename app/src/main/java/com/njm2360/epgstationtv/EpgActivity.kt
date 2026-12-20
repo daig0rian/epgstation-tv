@@ -3,6 +3,7 @@ package com.njm2360.epgstationtv
 import android.app.Dialog
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.InsetDrawable
 import android.os.Bundle
 import android.text.SpannableStringBuilder
 import android.text.Spanned
@@ -12,6 +13,7 @@ import android.util.Log
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.LinearLayout
@@ -37,6 +39,9 @@ class EpgActivity : AppCompatActivity() {
     private var rangeStart = 0L
     private var rangeEnd = 0L
 
+    /** 日付タブと日付選択に出す各日の0時 */
+    private var days = emptyList<Long>()
+
     /** 左右キーの移り先を決める時刻 */
     private var cursorTime = 0L
 
@@ -45,9 +50,6 @@ class EpgActivity : AppCompatActivity() {
 
     private lateinit var grid: EpgGridView
     private lateinit var dayTabs: LinearLayout
-    private lateinit var prevDayTab: TextView
-    private lateinit var dayTab: TextView
-    private lateinit var nextDayTab: TextView
     private lateinit var periodText: TextView
     private lateinit var infoText: TextView
     private lateinit var remainingText: TextView
@@ -297,7 +299,6 @@ class EpgActivity : AppCompatActivity() {
     }
 
     private fun showDates() {
-        val days = generateSequence(dayStart(rangeStart)) { it + DAY }.takeWhile { it < rangeEnd }.toList()
         val timeOfDay = grid.viewTop - dayStart(grid.viewTop)
         showMenu("日付選択", days.map { day -> formatDate(day) to { moveView(day + timeOfDay) } }, focus = days.indexOf(dayStart(grid.viewTop)))
     }
@@ -370,25 +371,11 @@ class EpgActivity : AppCompatActivity() {
     // ----表示----
 
     private fun buildViews() {
-        fun tab(sizeSp: Float, color: Int) = label(sizeSp).apply {
-            gravity = Gravity.CENTER
-            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xFFFFFFFF.toInt(), color)).apply {
-                val r = dp(6).toFloat()
-                cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
-                setStroke(dp(1), ROW_LINE_COLOR)
-            }
-            setPadding(dp(12), dp(3), dp(12), dp(3))
-        }
-        prevDayTab = tab(HEADER_TEXT_SP, 0xFFCDD0D4.toInt())
-        dayTab = tab(20f, 0xFFEDEEF0.toInt()).apply { setPadding(dp(24), dp(4), dp(24), dp(4)) }
-        nextDayTab = tab(HEADER_TEXT_SP, 0xFFCDD0D4.toInt())
-        // 日付が決まるまで場所だけ取って隠す
+        // 日付が決まるまで、表示中の日のタブ1つ分の高さを取って隠す
         dayTabs = LinearLayout(this).apply {
             gravity = Gravity.BOTTOM
             visibility = View.INVISIBLE
-            addView(prevDayTab)
-            addView(dayTab, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { setMargins(dp(4), 0, dp(4), 0) })
-            addView(nextDayTab)
+            addView(dayTab().apply { setDayTabShown(true) })
         }
         periodText = label(17f).apply {
             gravity = Gravity.CENTER_VERTICAL
@@ -422,23 +409,54 @@ class EpgActivity : AppCompatActivity() {
             Key.MENU to "サブメニュー", Key.BACK to "戻る", Key.OK to "番組内容",
         )
         remainingText = label(HEADER_TEXT_SP)
-        setContentView(screen(header(LinearLayout(this).apply {
+        val title = screenTitle("地上デジタル番組表")
+        val head = header(LinearLayout(this).apply {
             gravity = Gravity.BOTTOM
-            addView(screenTitle("地上デジタル番組表"))
-            addView(dayTabs, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { leftMargin = dp(48) })
-        }, remainingText), content, keys))
+            addView(title)
+            addView(dayTabs, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { leftMargin = dp(32) })
+        }, remainingText)
+        setContentView(screen(head, content, keys))
+        // タブの下端を情報欄の上の枠線に重ね、表示中の日のタブが情報欄とつながって見えるようにする。文字は元の位置に残す
+        (head.layoutParams as ViewGroup.MarginLayoutParams).bottomMargin = -dp(1)
+        head.translationZ = 1f
+        (listOf(title) + (1 until head.childCount).map { head.getChildAt(it) }).forEach {
+            (it.layoutParams as ViewGroup.MarginLayoutParams).bottomMargin = dp(7)
+        }
+    }
+
+    private fun dayTab() = label(HEADER_TEXT_SP).apply {
+        gravity = Gravity.CENTER
+        layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { setMargins(dp(1), 0, dp(1), 0) }
+        maxLines = 1
+    }
+
+    private fun TextView.setDayTabShown(shown: Boolean) {
+        typeface = if (shown) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+        val face = GradientDrawable().apply {
+            setColor(if (shown) 0xFFFFFFFF.toInt() else 0xFFDCDFE2.toInt())
+            val r = dp(6).toFloat()
+            cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+            setStroke(dp(1), ROW_LINE_COLOR)
+        }
+        // 表示中の日のタブは下の枠線をタブの外に出して描かない
+        background = if (shown) InsetDrawable(face, 0, 0, 0, -dp(2)) else face
+        if (shown) setPadding(dp(12), dp(7), dp(12), dp(5)) else setPadding(dp(8), dp(3), dp(8), dp(3))
     }
 
     private fun render() {
+        // 表示範囲の先頭が届く日だけを並べる。届く範囲は表示チャンネル数で変わる
+        val reachable = generateSequence(dayStart(rangeStart)) { it + DAY }.takeWhile { it <= clampTop(rangeEnd) }.toList()
+        if (reachable != days) {
+            days = reachable
+            dayTabs.removeAllViews()
+            days.forEach { day -> dayTabs.addView(dayTab().apply { text = formatDateColored(day, "dE") }) }
+            shownDay = 0
+        }
         val day = dayStart(grid.viewTop)
-        // 文字を変えると画面全体を再レイアウトするので、日付が変わった時だけ
+        // タブを変えると画面全体を再レイアウトするので、日付が変わった時だけ
         if (day != shownDay) {
             shownDay = day
-            dayTab.text = formatDateColored(day)
-            prevDayTab.text = formatDateColored(day - DAY, "d(E)")
-            nextDayTab.text = formatDateColored(day + DAY, "d(E)")
-            prevDayTab.visibility = if (day > rangeStart) View.VISIBLE else View.INVISIBLE
-            nextDayTab.visibility = if (day + DAY < rangeEnd) View.VISIBLE else View.INVISIBLE
+            days.forEachIndexed { i, d -> (dayTabs.getChildAt(i) as TextView).setDayTabShown(d == day) }
             dayTabs.visibility = View.VISIBLE
         }
         val p = cursorProgram()

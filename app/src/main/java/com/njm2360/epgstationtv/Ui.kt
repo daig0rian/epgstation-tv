@@ -531,7 +531,7 @@ fun TextView.showMessage(message: String) {
     visibility = View.VISIBLE
 }
 
-/** 土曜は青、日曜は赤 */
+/** 土曜は青、日曜は赤。色を付けるのは「(E)」、括弧が無い場合は末尾の曜日1文字 */
 fun formatDateColored(ms: Long, pattern: String = "M/d(E)"): CharSequence {
     val text = SpannableString(SimpleDateFormat(pattern, Locale.JAPAN).format(Date(ms)))
     val color = when (Calendar.getInstance().apply { timeInMillis = ms }.get(Calendar.DAY_OF_WEEK)) {
@@ -539,7 +539,7 @@ fun formatDateColored(ms: Long, pattern: String = "M/d(E)"): CharSequence {
         Calendar.SUNDAY -> SUNDAY_COLOR
         else -> return text
     }
-    val open = text.indexOf('(')
+    val open = text.indexOf('(').takeIf { it >= 0 } ?: (text.length - 1)
     text.setSpan(ForegroundColorSpan(color), open, text.length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
     return text
 }
