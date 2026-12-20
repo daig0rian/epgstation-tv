@@ -36,7 +36,6 @@ class RecordedListActivity : AppCompatActivity() {
         val date: TextView,
         val channel: TextView,
         val name: TextView,
-        val count: TextView,
         val detail: TextView,
     ) {
         /** [t]は0（通常の行）～1（カーソルの行）。行を[height]に広げ、隠れていた2行目を下から出す */
@@ -423,7 +422,6 @@ class RecordedListActivity : AppCompatActivity() {
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         }
-        val count = label(17f)
         val line = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
             addView(marks, LinearLayout.LayoutParams(dp(120), MATCH_PARENT))
@@ -432,8 +430,7 @@ class RecordedListActivity : AppCompatActivity() {
             addView(divider(), LinearLayout.LayoutParams(dp(1), MATCH_PARENT))
             addView(channel, LinearLayout.LayoutParams(dp(150), WRAP_CONTENT).apply { leftMargin = dp(10) })
             addView(divider(), LinearLayout.LayoutParams(dp(1), MATCH_PARENT))
-            addView(name, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { leftMargin = dp(10) })
-            addView(count, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { setMargins(dp(12), 0, dp(10), 0) })
+            addView(name, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { setMargins(dp(10), 0, dp(10), 0) })
         }
         val detail = label(17f).apply {
             // 2行目は放送局の欄にそろえる
@@ -453,7 +450,7 @@ class RecordedListActivity : AppCompatActivity() {
             addView(thumb, LinearLayout.LayoutParams(dp(66), dp(ROW_HEIGHT_DP)))
             addView(column, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         }
-        return RowViews(root, thumb, marks, date, channel, name, count, detail)
+        return RowViews(root, thumb, marks, date, channel, name, detail)
     }
 
     /** 読み込み前から同じ形で出す */
@@ -524,8 +521,7 @@ class RecordedListActivity : AppCompatActivity() {
         views.date.text = formatDateColored(r.startAt)
         views.channel.text = channelText(r)
         views.name.text = programName(r.name)
-        views.count.text = if (row.isGroup) "${row.programs.size}番組" else ""
-        views.detail.text = "開始時刻 ${formatTime(r.startAt)}    録画時間 ${formatLength(r)}"
+        views.detail.text = "開始時刻 ${formatTime(r.startAt)}    録画時間 ${formatLength(r)}" + if (row.isGroup) "    番組数 ${row.programs.size}" else ""
         bindThumbnail(views.thumb, r.thumbnailId)
     }
 
