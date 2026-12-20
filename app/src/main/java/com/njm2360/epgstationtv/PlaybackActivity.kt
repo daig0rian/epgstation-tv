@@ -153,8 +153,13 @@ class PlaybackActivity : AppCompatActivity() {
         }
     }
 
+    private val repeatThrottle = KeyRepeatThrottle()
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event)
+        // 長押しで繰り返すのはスキップだけ。早送り・早戻しの段階と、再生・一時停止や再生バーの切り替えは単押しのみ
+        val skip = event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT || event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
+        if (if (skip) !repeatThrottle.accept(event) else event.repeatCount > 0) return true
         when (event.keyCode) {
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE ->
                 if (trickLevel != 0) setTrickLevel(0) else {

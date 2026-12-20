@@ -20,6 +20,7 @@ class HomeActivity : AppCompatActivity() {
     private var cursor = 1
     private val tiles = mutableListOf<TextView>()
     private val worker = Worker(this, "Settings")
+    private val repeatThrottle = KeyRepeatThrottle()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -39,6 +40,7 @@ class HomeActivity : AppCompatActivity() {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event)
+        if (!repeatThrottle.accept(event)) return true
         when (event.keyCode) {
             KeyEvent.KEYCODE_DPAD_LEFT -> if (cursor > 0) cursor--
             KeyEvent.KEYCODE_DPAD_RIGHT -> if (cursor < items.size - 1) cursor++

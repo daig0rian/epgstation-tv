@@ -185,8 +185,11 @@ class EpgActivity : AppCompatActivity() {
 
     // ----カーソルと表示範囲----
 
+    private val repeatThrottle = KeyRepeatThrottle()
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action != KeyEvent.ACTION_DOWN || columns.isEmpty()) return super.dispatchKeyEvent(event)
+        if (!repeatThrottle.accept(event)) return true
         when (event.keyCode) {
             KeyEvent.KEYCODE_DPAD_UP -> moveVertical(-1)
             KeyEvent.KEYCODE_DPAD_DOWN -> moveVertical(1)
@@ -339,8 +342,10 @@ class EpgActivity : AppCompatActivity() {
         refreshDetail = { button.text = if (grid.reserves[p.id] == null) "番組予約" else "予約修正" }
         refreshDetail?.invoke()
         dialog.setOnDismissListener { refreshDetail = null }
+        val repeatThrottle = KeyRepeatThrottle()
         dialog.setOnKeyListener { _, keyCode, event ->
             if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
+            if (!repeatThrottle.accept(event)) return@setOnKeyListener true
             when (keyCode) {
                 KeyEvent.KEYCODE_DPAD_UP -> scroll.smoothScrollBy(0, -dp(120))
                 KeyEvent.KEYCODE_DPAD_DOWN -> scroll.smoothScrollBy(0, dp(120))

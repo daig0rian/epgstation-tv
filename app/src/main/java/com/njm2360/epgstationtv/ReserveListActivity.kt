@@ -68,6 +68,8 @@ class ReserveListActivity : AppCompatActivity() {
     private var rules = emptyMap<Int, Rule>()
     private var rows = emptyList<Row>()
     private var cursor = 0
+    private var keyRepeating = false
+    private val repeatThrottle = KeyRepeatThrottle()
     // 予約重複確認は上の文に番組名が入ると4行になる場合がある
     private val pageSize get() = if (mode == Mode.CONFLICT) 6 else 8
 
@@ -163,6 +165,8 @@ class ReserveListActivity : AppCompatActivity() {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event)
+        if (!repeatThrottle.accept(event)) return true
+        keyRepeating = event.repeatCount > 0
         val page = cursor / pageSize
         val row = rows.getOrNull(cursor)
         when (event.keyCode) {
@@ -351,7 +355,7 @@ class ReserveListActivity : AppCompatActivity() {
     private fun render() {
         val page = cursor / pageSize
         pageText.text = formatPage(cursor, rows.size, pageSize)
-        focus.set(cursor - page * pageSize, List(pageSize) { rows.getOrNull(page * pageSize + it)?.key })
+        focus.set(cursor - page * pageSize, List(pageSize) { rows.getOrNull(page * pageSize + it)?.key }, animate = !keyRepeating)
         val auto = rows.count { typeOf(it) == ReserveType.AUTO }
         countText.text = "${rows.size - auto}\n$auto"
         if (mode == Mode.WEEKLY) rules[targetId]?.let { titleText.text = "${mode.title}　${it.keyword}" }

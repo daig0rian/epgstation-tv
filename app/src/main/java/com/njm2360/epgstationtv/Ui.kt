@@ -117,10 +117,14 @@ class RowFocus(size: Int, private val draw: (FloatArray) -> Unit) {
     private val start = Choreographer.FrameCallback { animator?.start() }
     private val startNext = Choreographer.FrameCallback { Choreographer.getInstance().postFrameCallback(start) }
 
-    /** [cursor]はカーソルの行の画面上の位置。[keys]は画面上の行ごとの項目 */
-    fun set(cursor: Int, keys: List<Any?>) {
-        val animate = keys == this.keys
-        if (animate && targets.indices.all { targets[it] == if (it == cursor) 1f else 0f }) return
+    /**
+     * [cursor]はカーソルの行の画面上の位置。[keys]は画面上の行ごとの項目。
+     * [animate]がfalseの場合は動かさずに置く。キーのリピートの間隔はMOVE_MSより短い。リピートで動かすとアニメーションが毎回途中で打ち切られるので、リピートでは動かさない
+     */
+    fun set(cursor: Int, keys: List<Any?>, animate: Boolean) {
+        val sameKeys = keys == this.keys
+        if (sameKeys && targets.indices.all { targets[it] == if (it == cursor) 1f else 0f }) return
+        val animate = animate && sameKeys
         this.keys = keys
         animator?.cancel()
         Choreographer.getInstance().removeFrameCallback(startNext)
@@ -143,6 +147,28 @@ class RowFocus(size: Int, private val draw: (FloatArray) -> Unit) {
         }
         // キーを受けたフレームは行の作り直しで実機では100ms近くかかる。動く時間をそのフレームから数えると動きの大半が描かれないので、次のフレームから数える
         Choreographer.getInstance().postFrameCallback(startNext)
+    }
+}
+
+/**
+ * 長押しで繰り返すのは十字キーと早送り・早戻しだけにし、[KEY_REPEAT_MS]ごとに間引いてカーソル・タブ・ページの送りを遅くする。
+ * 決定・メニューなどのリピートは捨てる。捨てない場合は、押した画面の次に開いた画面やポップアップでも決定が続く
+ */
+class KeyRepeatThrottle {
+    private var acceptedAt = 0L
+
+    fun accept(event: KeyEvent): Boolean {
+        if (event.repeatCount > 0 && (event.keyCode !in REPEATABLE || event.eventTime - acceptedAt < KEY_REPEAT_MS)) return false
+        acceptedAt = event.eventTime
+        return true
+    }
+
+    private companion object {
+        const val KEY_REPEAT_MS = 150
+        val REPEATABLE = setOf(
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
+            KeyEvent.KEYCODE_MEDIA_REWIND, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD,
+        )
     }
 }
 
@@ -377,6 +403,8 @@ private fun Context.popup(title: CharSequence?, body: View, widthDp: Int, keys: 
             guide?.showKeys(keys)
         }
         setOnDismissListener { before?.let { guide?.showKeys(it) } }
+        val repeatThrottle = KeyRepeatThrottle()
+        setOnKeyListener { _, _, event -> event.action == KeyEvent.ACTION_DOWN && !repeatThrottle.accept(event) }
     }
 }
 

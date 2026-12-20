@@ -133,6 +133,8 @@ class RecordedListActivity : AppCompatActivity() {
     private lateinit var remainingText: TextView
     private lateinit var tabBar: LinearLayout
     private var keyGuideSelecting = false
+    private var keyRepeating = false
+    private val repeatThrottle = KeyRepeatThrottle()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -205,6 +207,8 @@ class RecordedListActivity : AppCompatActivity() {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event)
+        if (!repeatThrottle.accept(event)) return true
+        keyRepeating = event.repeatCount > 0
         val pane = active
         val page = pane.cursor / PAGE_SIZE
         when (event.keyCode) {
@@ -487,7 +491,7 @@ class RecordedListActivity : AppCompatActivity() {
         val page = pane.cursor / PAGE_SIZE
         pane.pageText.text = formatPage(pane.cursor, pane.rows.size, PAGE_SIZE)
         if (pane.rows.isEmpty()) pane.message.showMessage("録画がありません") else pane.message.visibility = View.GONE
-        pane.focus.set(pane.cursor - page * PAGE_SIZE, List(PAGE_SIZE) { pane.rows.getOrNull(page * PAGE_SIZE + it)?.key })
+        pane.focus.set(pane.cursor - page * PAGE_SIZE, List(PAGE_SIZE) { pane.rows.getOrNull(page * PAGE_SIZE + it)?.key }, animate = !keyRepeating)
         pane.rowViews.forEachIndexed { i, views ->
             val index = page * PAGE_SIZE + i
             val row = pane.rows.getOrNull(index)
