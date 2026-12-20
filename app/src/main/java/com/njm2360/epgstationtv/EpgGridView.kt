@@ -341,7 +341,8 @@ class EpgGridView(context: Context) : FrameLayout(context) {
         // 文字を小さくした表示モードでは30分の枠に1行が収まらないことがある。1行目は枠の下端で切って描く
         canvas.save()
         canvas.clipRect(x, textTop, x + width, minOf(textTop + layout.getLineBottom(line), bottom))
-        canvas.drawText(MINUTES[minute], x + 1 + padding, textTop + layout.getLineBaseline(0), minutePaint)
+        // 表示範囲の上端より前に始まった番組は、分を書かない
+        if (p.startAt >= viewTop) canvas.drawText(MINUTES[minute], x + 1 + padding, textTop + layout.getLineBaseline(0), minutePaint)
         canvas.translate(x + 1 + minuteWidth + padding, textTop)
         if (line == layout.lineCount - 1) layout.draw(canvas) else drawEllipsized(canvas, layout, line)
         canvas.restore()
