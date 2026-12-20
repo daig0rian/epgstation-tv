@@ -23,6 +23,8 @@ BS/CS、ライブ視聴、番組検索、キーワード予約の作成には対
 
 EPGStation v2 と、Fire OS 7（Android 9）以降の Fire TV で動作します。動作を確認したのは Fire TV Stick 4K Max（第2世代）のみです。
 
+EPGStation の設定 `needToReplaceEnclosingCharacters` は既定の `true` のままにしてください。アプリは「[字]」のように置き換えられた記号を囲み文字で表示します。`false` の場合は、番組名の記号が絵文字で表示されます。
+
 録画の TS はサーバーでエンコードせずにそのまま再生するので、Fire TV に MPEG-2 のハードウェアデコーダが必要です。
 
 ## ビルド
