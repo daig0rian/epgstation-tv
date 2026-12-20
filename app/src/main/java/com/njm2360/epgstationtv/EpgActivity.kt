@@ -19,13 +19,17 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import com.njm2360.epgstationtv.EpgGridView.Companion.HOUR
-import com.njm2360.epgstationtv.EpgGridView.Companion.HOURS
+import com.njm2360.epgstationtv.EpgGridView.Companion.MODES
 import java.io.IOException
 import java.util.Calendar
 
 class EpgActivity : AppCompatActivity() {
 
     private val worker = Worker(this, TAG)
+    private val prefs by lazy { getSharedPreferences("epg", MODE_PRIVATE) }
+
+    /** 表示内容。trueは「すべて」で、同じ局のサブチャンネルも並べる */
+    private val showAll get() = prefs.getBoolean(KEY_ALL, false)
 
     private var columns = emptyList<Column>()
     private var reserveList = emptyList<Reserve>()
@@ -67,7 +71,7 @@ class EpgActivity : AppCompatActivity() {
         worker.execute {
             try {
                 // EPGStationは番組情報を持つ範囲だけを返す
-                val newColumns = Api.schedules(start, start + 9 * DAY)
+                val newColumns = Api.schedules(start, start + 9 * DAY, showAll)
                 if (newColumns.isEmpty()) throw IOException("no channels")
                 val newReserves = Api.reserves()
                 val newRules = Api.rules()
@@ -81,7 +85,8 @@ class EpgActivity : AppCompatActivity() {
                     setReserves(newReserves, newRules)
                     val now = System.currentTimeMillis()
                     grid.viewTop = start
-                    grid.cursorColumn = 0
+                    grid.offset = 0
+                    grid.cursorSlot = 0
                     cursorTime = now
                     grid.cursorIndex = indexAt(0, now)
                     render()
@@ -185,10 +190,10 @@ class EpgActivity : AppCompatActivity() {
         when (event.keyCode) {
             KeyEvent.KEYCODE_DPAD_UP -> moveVertical(-1)
             KeyEvent.KEYCODE_DPAD_DOWN -> moveVertical(1)
-            KeyEvent.KEYCODE_DPAD_LEFT -> moveColumn(grid.cursorColumn - 1)
-            KeyEvent.KEYCODE_DPAD_RIGHT -> moveColumn(grid.cursorColumn + 1)
-            KeyEvent.KEYCODE_MEDIA_REWIND -> moveView(grid.viewTop - HOURS * HOUR)
-            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> moveView(grid.viewTop + HOURS * HOUR)
+            KeyEvent.KEYCODE_DPAD_LEFT -> moveColumn(-1)
+            KeyEvent.KEYCODE_DPAD_RIGHT -> moveColumn(1)
+            KeyEvent.KEYCODE_MEDIA_REWIND -> moveView(grid.viewTop - viewSpan)
+            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> moveView(grid.viewTop + viewSpan)
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> cursorProgram()?.let { showDetail(it) }
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> cursorProgram()?.let { p ->
                 val r = grid.reserves[p.id]
@@ -199,6 +204,9 @@ class EpgActivity : AppCompatActivity() {
         }
         return true
     }
+
+    /** 表示範囲の長さ（ms） */
+    private val viewSpan get() = grid.mode.hours * HOUR
 
     private fun cursorProgram() = columns.getOrNull(grid.cursorColumn)?.programs?.getOrNull(grid.cursorIndex)
 
@@ -212,9 +220,11 @@ class EpgActivity : AppCompatActivity() {
         render()
     }
 
-    private fun moveColumn(target: Int) {
-        val column = Math.floorMod(target, columns.size)
-        grid.cursorColumn = column
+    /** 画面の端を越える場合は表示を1列送る。局は環状に並ぶ */
+    private fun moveColumn(delta: Int) {
+        val slot = grid.cursorSlot + delta
+        if (slot in 0 until grid.mode.channels) grid.cursorSlot = slot else grid.offset = Math.floorMod(grid.offset + delta, columns.size)
+        val column = grid.cursorColumn
         grid.cursorIndex = indexAt(column, cursorTime)
         val p = cursorProgram() ?: return render()
         // 番組の無い時刻では、次の番組に移る
@@ -229,7 +239,7 @@ class EpgActivity : AppCompatActivity() {
     private fun moveView(top: Long) {
         val oldTop = grid.viewTop
         grid.viewTop = clampTop(top)
-        cursorTime = (cursorTime + grid.viewTop - oldTop).coerceIn(grid.viewTop, grid.viewTop + HOURS * HOUR - 1)
+        cursorTime = (cursorTime + grid.viewTop - oldTop).coerceIn(grid.viewTop, grid.viewTop + viewSpan - 1)
         grid.cursorIndex = indexAt(grid.cursorColumn, cursorTime)
         render()
     }
@@ -237,12 +247,12 @@ class EpgActivity : AppCompatActivity() {
     /** 1時間単位で送って[p]を表示範囲に入れる */
     private fun scrollTo(p: Program) {
         var top = grid.viewTop
-        if (p.endAt > top + HOURS * HOUR) top = maxOf(top, minOf(floorHour(p.startAt), floorHour(p.endAt - 1) + HOUR - HOURS * HOUR))
+        if (p.endAt > top + viewSpan) top = maxOf(top, minOf(floorHour(p.startAt), floorHour(p.endAt - 1) + HOUR - viewSpan))
         if (p.startAt < top) top = floorHour(p.startAt)
         grid.viewTop = clampTop(top)
     }
 
-    private fun clampTop(top: Long) = top.coerceIn(rangeStart, maxOf(rangeStart, floorHour(rangeEnd - 1) + HOUR - HOURS * HOUR))
+    private fun clampTop(top: Long) = top.coerceIn(rangeStart, maxOf(rangeStart, floorHour(rangeEnd - 1) + HOUR - viewSpan))
 
     /** [time]に放送中の番組。無い場合は次の番組、次も無い場合は最後の番組 */
     private fun indexAt(column: Int, time: Long): Int {
@@ -255,7 +265,35 @@ class EpgActivity : AppCompatActivity() {
             "前日" to { moveView(grid.viewTop - DAY) },
             "翌日" to { moveView(grid.viewTop + DAY) },
             "日付選択" to { showDates() },
+            "表示内容" to { showContents() },
+            "表示チャンネル数" to { showChannelCounts() },
         ))
+    }
+
+    private fun showContents() {
+        val choices = listOf(false to "設定チャンネル", true to "すべて")
+        showMenu("表示内容", choices.map { (all, text) ->
+            text to {
+                if (all != showAll) {
+                    prefs.edit().putBoolean(KEY_ALL, all).apply()
+                    loadSchedule()
+                }
+            }
+        }, focus = choices.indexOfFirst { it.first == showAll })
+    }
+
+    private fun showChannelCounts() {
+        showMenu("表示チャンネル数", MODES.map { mode -> "${mode.channels}チャンネル表示" to { setMode(mode) } }, focus = MODES.indexOf(grid.mode))
+    }
+
+    /** カーソルの局と時刻を保つ */
+    private fun setMode(mode: EpgGridView.Mode) {
+        prefs.edit().putInt(KEY_CHANNELS, mode.channels).apply()
+        val column = grid.cursorColumn
+        grid.mode = mode
+        grid.cursorSlot = grid.cursorSlot.coerceAtMost(mode.channels - 1)
+        grid.offset = Math.floorMod(column - grid.cursorSlot, columns.size)
+        moveView(grid.viewTop)
     }
 
     private fun showDates() {
@@ -373,6 +411,7 @@ class EpgActivity : AppCompatActivity() {
             addView(infoText, LinearLayout.LayoutParams(0, dp(INFO_HEIGHT_DP), 1f))
         }
         grid = EpgGridView(this)
+        MODES.firstOrNull { it.channels == prefs.getInt(KEY_CHANNELS, 0) }?.let { grid.mode = it }
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(info, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
@@ -419,6 +458,8 @@ class EpgActivity : AppCompatActivity() {
 
     companion object {
         private const val TAG = "Epg"
+        private const val KEY_ALL = "show_all"
+        private const val KEY_CHANNELS = "channels"
         private const val DAY = 24 * HOUR
 
         /** ARIBのgenre1 */

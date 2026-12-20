@@ -44,13 +44,25 @@ class EpgGridView(context: Context) : View(context) {
     /** キーは放送局ID */
     var logos = emptyMap<Long, Bitmap>()
 
+    var mode = MODES[DEFAULT_MODE]
+        set(value) {
+            field = value
+            applyMode()
+        }
+
     var viewTop = 0L
-    var cursorColumn = 0
+
+    /** 画面の左端の列に出す局。列は局を環状に並べたもので、表示チャンネル数が局数より多い場合は同じ局が繰り返し並ぶ */
+    var offset = 0
+
+    /** カーソルの画面上の列 */
+    var cursorSlot = 0
     var cursorIndex = 0
+    val cursorColumn get() = columnAt(cursorSlot)
 
     private val scaleWidth = context.dp(34).toFloat()
     private val headerHeight = context.dp(46).toFloat()
-    private val logoHeight = context.dp(20).toFloat()
+    private var logoHeight = 0f
     private val padding = context.dp(2).toFloat()
     private val fill = Paint()
     private val logoPaint = Paint(Paint.FILTER_BITMAP_FLAG)
@@ -60,38 +72,73 @@ class EpgGridView(context: Context) : View(context) {
         style = Paint.Style.STROKE
         color = LINE_COLOR
     }
-    private val headerPaint = textPaint(16f, Color.WHITE)
-    private val keyPaint = textPaint(13f).apply {
+    private val headerPaint = textPaint(Color.WHITE)
+    private val keyPaint = textPaint().apply {
         typeface = Typeface.DEFAULT_BOLD
         textAlign = Paint.Align.CENTER
     }
-    private val scalePaint = textPaint(17f, Color.WHITE).apply {
+    private val scalePaint = textPaint(Color.WHITE).apply {
         typeface = Typeface.DEFAULT_BOLD
         textAlign = Paint.Align.CENTER
     }
-    private val cellPaint = textPaint(15f)
-    private val minutePaint = textPaint(15f).apply { typeface = Typeface.DEFAULT_BOLD }
+    private val cellPaint = textPaint()
+    private val minutePaint = textPaint().apply { typeface = Typeface.DEFAULT_BOLD }
 
     /** 隠れた番組の帯の高さ */
-    private val lineHeight = cellPaint.fontSpacing + 2 * padding
+    private var lineHeight = 0f
 
     /** 列ごと。trueは枠を描かない番組 */
     private var hidden = emptyList<BooleanArray>()
 
     /** 開始の分の列幅 */
-    private val minuteWidth = minutePaint.measureText("00") + 2 * padding
+    private var minuteWidth = 0f
+
+    /** 時刻の文字の大きさの上限と、行の送りの倍率 */
+    private var scaleTextSize = 0f
+    private var scaleSpacing = 0f
     private val calendar = Calendar.getInstance()
 
     // 実機では1枠の配置計算に1ms以上かかり、時間帯を移すと70枠ほどになる。前後の時間帯は別スレッドで先に計算しておく
     private val layouts = LruCache<Long, StaticLayout>(512)
     private val prefetcher = Executors.newSingleThreadExecutor()
-    private val prefetchPaint = TextPaint(cellPaint)
 
-    // 予約更新で進める。古い予約で計算した配置をキャッシュに入れないため
+    // 別スレッドで使うので、文字の大きさを変える時は作り直す
+    private var prefetchPaint = TextPaint(cellPaint)
+
+    // 予約更新と表示モードの変更で進める。古い予約・文字の大きさで計算した配置をキャッシュに入れないため
     @Volatile private var generation = 0
 
-    private val columnWidth get() = (width - 2 * scaleWidth) / columns.size
-    private val hourHeight get() = (height - headerHeight) / HOURS
+    private val columnWidth get() = (width - 2 * scaleWidth) / mode.channels
+    private val hourHeight get() = (height - headerHeight) / mode.hours
+
+    init {
+        applyMode()
+    }
+
+    private fun columnAt(slot: Int) = Math.floorMod(offset + slot, columns.size)
+
+    /** 列が狭く時間が長いほど、文字を小さくして枠に収める */
+    private fun applyMode() {
+        fun sp(size: Float, scale: Float = mode.textScale) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, size * scale, resources.displayMetrics)
+        // 局名の行の高さと時刻の列の幅は固定なので、局名・番号・ロゴ・時刻は7チャンネルより大きくしない
+        val headerScale = minOf(mode.textScale, 1f)
+        headerPaint.textSize = sp(16f, headerScale)
+        keyPaint.textSize = sp(13f, headerScale)
+        scaleTextSize = sp(15f, headerScale)
+        scalePaint.textSize = scaleTextSize
+        scaleSpacing = scalePaint.fontSpacing / scaleTextSize
+        cellPaint.textSize = sp(11f)
+        minutePaint.textSize = sp(11f)
+        logoHeight = context.dp(20) * headerScale
+        lineHeight = cellPaint.fontSpacing + 2 * padding
+        minuteWidth = minutePaint.measureText("00") + 2 * padding
+        prefetchPaint = TextPaint(cellPaint)
+        synchronized(layouts) {
+            generation++
+            layouts.evictAll()
+        }
+        invalidate()
+    }
 
     override fun onDraw(canvas: Canvas) {
         if (columns.isEmpty()) return
@@ -102,29 +149,34 @@ class EpgGridView(context: Context) : View(context) {
         fill.color = HEADER_COLOR
         canvas.drawRect(scaleWidth, 0f, right, headerHeight, fill)
         val keySize = keyPaint.textSize + padding
-        columns.forEachIndexed { i, column ->
-            val x = scaleWidth + i * columnWidth
+        for (slot in 0 until mode.channels) {
+            val column = columns[columnAt(slot)]
+            val x = scaleWidth + slot * columnWidth
             fill.color = LINE_COLOR
             canvas.drawRect(x, 0f, x + 1, headerHeight, fill)
-            fill.color = Color.WHITE
-            canvas.drawRect(x + columnWidth - padding - keySize, padding, x + columnWidth - padding, padding + keySize, fill)
-            canvas.drawText(column.remoteControlKeyId.toString(), x + columnWidth - padding - keySize / 2, padding + (keySize - keyPaint.ascent() - keyPaint.descent()) / 2, keyPaint)
             logos[column.channelId]?.let { logo ->
                 logoRect.set(x + padding, padding, x + padding + logoHeight * logo.width / logo.height, padding + logoHeight)
                 canvas.drawBitmap(logo, null, logoRect, logoPaint)
             }
+            // 狭い列ではロゴの右端を3桁番号で隠す
+            val keyWidth = keyPaint.measureText(column.number) + 2 * padding
+            fill.color = Color.WHITE
+            canvas.drawRect(x + columnWidth - padding - keyWidth, padding, x + columnWidth - padding, padding + keySize, fill)
+            canvas.drawText(column.number, x + columnWidth - padding - keyWidth / 2, padding + (keySize - keyPaint.ascent() - keyPaint.descent()) / 2, keyPaint)
             val name = TextUtils.ellipsize(column.name, headerPaint, columnWidth - 2 * padding, TextUtils.TruncateAt.END)
             canvas.drawText(name, 0, name.length, x + padding, headerHeight - padding - headerPaint.descent(), headerPaint)
         }
 
-        for (h in 0 until HOURS) {
+        // 1時間の高さが2行に足りない表示モードでは、時刻の文字を小さくして「時」を枠に収める
+        scalePaint.textSize = minOf(scaleTextSize, (hourHeight - 2 * padding) / 2 / scaleSpacing)
+        val scaleLine = scalePaint.fontSpacing
+        for (h in 0 until mode.hours) {
             calendar.timeInMillis = viewTop + h * HOUR
             val hour = calendar.get(Calendar.HOUR_OF_DAY).toString()
             val y = headerHeight + h * hourHeight
             for (x in listOf(0f, right)) {
                 fill.color = HEADER_COLOR
                 canvas.drawRect(x, y + 1, x + scaleWidth, y + hourHeight, fill)
-                val scaleLine = scalePaint.fontSpacing
                 canvas.drawText(hour, x + scaleWidth / 2, y + padding + scaleLine, scalePaint)
                 canvas.drawText("時", x + scaleWidth / 2, y + padding + 2 * scaleLine, scalePaint)
             }
@@ -135,12 +187,13 @@ class EpgGridView(context: Context) : View(context) {
         canvas.drawRect(scaleWidth, headerHeight, right, height.toFloat(), fill)
         canvas.save()
         canvas.clipRect(scaleWidth, headerHeight, right, height.toFloat())
-        val viewBottom = viewTop + HOURS * HOUR
-        for ((col, column) in columns.withIndex()) {
-            val x = scaleWidth + col * columnWidth
+        val viewBottom = viewTop + mode.hours * HOUR
+        for (slot in 0 until mode.channels) {
+            val col = columnAt(slot)
+            val x = scaleWidth + slot * columnWidth
             fill.color = EMPTY_COLOR
             canvas.drawRect(x + 1, headerHeight, x + columnWidth, height.toFloat(), fill)
-            val programs = column.programs
+            val programs = columns[col].programs
             val hidden = hidden[col]
             var i = firstEndingAfter(programs, viewTop)
             // 隠れた番組は前の枠に含まれるので、枠を描く番組まで戻る
@@ -151,7 +204,7 @@ class EpgGridView(context: Context) : View(context) {
                 while (next < programs.size && hidden[next]) next++
                 // 下端は次の枠の上端。最後の番組は放送終了まで
                 val bottom = programs.getOrNull(next)?.let { halfHourFloor(it.startAt) } ?: programs[next - 1].endAt
-                drawCell(canvas, programs[i], halfHourFloor(programs[i].startAt), bottom, x, columnWidth, hourHeight, col == cursorColumn && i == cursorIndex)
+                drawCell(canvas, programs[i], halfHourFloor(programs[i].startAt), bottom, x, columnWidth, hourHeight, slot == cursorSlot && i == cursorIndex)
                 i = next
             }
         }
@@ -191,15 +244,48 @@ class EpgGridView(context: Context) : View(context) {
         val available = minOf(bottom, height.toFloat()) - textTop
         val layout = layouts.get(p.id) ?: buildLayout(p, cellPaint).also { layouts.put(p.id, it) }
         var line = layout.getLineForVertical(available.toInt())
-        if (layout.getLineBottom(line) > available) line--
-        if (line < 0) return
+        if (line > 0 && layout.getLineBottom(line) > available) line--
         val minute = (p.startAt / 60_000 % 60).toInt()
-        canvas.drawText(MINUTES[minute], x + 1 + padding, textTop + layout.getLineBaseline(0), minutePaint)
+        // 文字を小さくした表示モードでは30分の枠に1行が収まらないことがある。1行目は枠の下端で切って描く
         canvas.save()
-        canvas.clipRect(x, textTop, x + width, textTop + layout.getLineBottom(line))
+        canvas.clipRect(x, textTop, x + width, minOf(textTop + layout.getLineBottom(line), bottom))
+        canvas.drawText(MINUTES[minute], x + 1 + padding, textTop + layout.getLineBaseline(0), minutePaint)
         canvas.translate(x + 1 + minuteWidth + padding, textTop)
+        if (line == layout.lineCount - 1) layout.draw(canvas) else drawEllipsized(canvas, layout, line)
+        canvas.restore()
+    }
+
+    /** 続きがある場合は、[line]（収まる最後の行）の末尾を「…」に替える */
+    private fun drawEllipsized(canvas: Canvas, layout: StaticLayout, line: Int) {
+        val lineTop = layout.getLineTop(line).toFloat()
+        canvas.save()
+        canvas.clipRect(0f, 0f, layout.width.toFloat(), lineTop)
         layout.draw(canvas)
         canvas.restore()
+        val limit = layout.width - cellPaint.measureText(ELLIPSIS)
+        val start = layout.getLineStart(line)
+        var end: Int
+        val cut: Float
+        // 改行で終わる短い行（番組名の最後の行）は文字の直後に置く
+        if (layout.getLineMax(line) <= limit) {
+            end = layout.getLineEnd(line)
+            cut = layout.getLineMax(line)
+        } else {
+            end = layout.getOffsetForHorizontal(line, limit)
+            if (end > start && layout.getPrimaryHorizontal(end) > limit) end--
+            cut = layout.getPrimaryHorizontal(end)
+        }
+        canvas.save()
+        canvas.clipRect(0f, lineTop, cut, layout.getLineBottom(line).toFloat())
+        layout.draw(canvas)
+        canvas.restore()
+        // 「…」は直前の文字の色（番組名は黒、説明は灰色）
+        val last = maxOf(start, end - 1)
+        val color = (layout.text as Spanned).getSpans(last, last + 1, ForegroundColorSpan::class.java).lastOrNull()?.foregroundColor ?: TEXT_COLOR
+        val textColor = cellPaint.color
+        cellPaint.color = color
+        canvas.drawText(ELLIPSIS, cut, layout.getLineBaseline(line).toFloat(), cellPaint)
+        cellPaint.color = textColor
     }
 
     /** カーソルが隠れた番組にある場合、次の枠の上端に開始の分と番組名の帯を重ねる */
@@ -211,7 +297,7 @@ class EpgGridView(context: Context) : View(context) {
         var next = cursorIndex + 1
         while (next < programs.size && hidden[next]) next++
         val boundary = programs.getOrNull(next)?.let { halfHourFloor(it.startAt) } ?: programs.last().endAt
-        val x = scaleWidth + cursorColumn * columnWidth
+        val x = scaleWidth + cursorSlot * columnWidth
         val top = (headerHeight + (boundary - viewTop) * hourHeight / HOUR)
             .coerceIn(headerHeight, height - lineHeight)
         val cut = lineHeight / 2
@@ -232,17 +318,18 @@ class EpgGridView(context: Context) : View(context) {
     }
 
     private fun prefetch() {
-        val start = viewTop - HOURS * HOUR
-        val end = viewTop + 2 * HOURS * HOUR
+        val start = viewTop - mode.hours * HOUR
+        val end = viewTop + 2 * mode.hours * HOUR
         val columns = columns
         val generation = generation
+        val paint = prefetchPaint
         prefetcher.execute {
             for (column in columns) {
                 var i = firstEndingAfter(column.programs, start)
                 while (i < column.programs.size && column.programs[i].startAt < end) {
                     val p = column.programs[i++]
                     if (layouts.get(p.id) != null) continue
-                    val layout = buildLayout(p, prefetchPaint)
+                    val layout = buildLayout(p, paint)
                     // 世代の確認とputの間にevictAllが入らないように
                     synchronized(layouts) { if (generation == this.generation) layouts.put(p.id, layout) }
                 }
@@ -267,21 +354,29 @@ class EpgGridView(context: Context) : View(context) {
         }
         // 1行の文字数は半角換算で多めに見積もる
         val maxChars = ((maxHeight / paint.fontSpacing).toInt() + 1) * (width / (paint.textSize / 2)).toInt()
-        if (text.length > maxChars) text.delete(maxChars, text.length)
+        if (text.length > maxChars) text.delete(maxChars, text.length).append(ELLIPSIS)
         return StaticLayout.Builder.obtain(text, 0, text.length, paint, width)
             .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+            // 上下の余白を足さない。7チャンネル（5時間）の30分の枠に2行を収めるため
+            .setIncludePad(false)
             .build()
     }
 
-    private fun textPaint(sizeSp: Float, color: Int = TEXT_COLOR) = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-        this.color = color
-        textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, sizeSp, resources.displayMetrics)
-    }
+    private fun textPaint(color: Int = TEXT_COLOR) = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
+
+    /** 表示チャンネル数と縦の時間数の組はDIGAの番組表と同じ。[textScale]は7チャンネルに対する文字の大きさの倍率 */
+    class Mode(val channels: Int, val hours: Int, val textScale: Float)
 
     companion object {
-        const val HOURS = 4
+        // 3・5チャンネルの文字の大きさは、1枠の1行の文字数と1時間の行数がDIGAの番組表（Gガイド）以上になる値。7チャンネル以上は、Gガイドの密度より離れた位置からの読みやすさを優先した値
+        val MODES = listOf(
+            Mode(3, 3, 1.64f), Mode(5, 4, 1.3f), Mode(7, 5, 1.15f), Mode(9, 7, 1.05f),
+            Mode(11, 8, 1f), Mode(15, 10, 0.9f), Mode(19, 12, 0.79f),
+        )
+        private const val DEFAULT_MODE = 2
         const val HOUR = 3_600_000L
         private const val HALF_HOUR = HOUR / 2
+        private const val ELLIPSIS = "…"
 
         /** JSTは時間単位の時差なので、UTCのまま30分で切り捨ててよい */
         private fun halfHourFloor(time: Long) = time / HALF_HOUR * HALF_HOUR

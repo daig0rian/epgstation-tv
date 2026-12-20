@@ -56,7 +56,7 @@ class Program(
 class Channel(val name: String, val number: String)
 
 /** 番組表の1列。programsは開始時刻順 */
-class Column(val channelId: Long, val name: String, val remoteControlKeyId: Int, val programs: List<Program>)
+class Column(val channelId: Long, val name: String, val number: String, val programs: List<Program>)
 
 class Reserve(
     val id: Int,
@@ -162,9 +162,7 @@ object Api {
         val array = JSONArray(get("/channels"))
         return (0 until array.length()).associate {
             val c = array.getJSONObject(it)
-            // 3桁番号 = リモコンキー番号×10 + サービスIDの下位3ビット + 1（ARIB TR-B14）
-            val number = c.optInt("remoteControlKeyId") * 10 + (c.getInt("serviceId") and 7) + 1
-            c.getLong("id") to Channel(c.getString("halfWidthName"), "%03d".format(number))
+            c.getLong("id") to Channel(c.getString("halfWidthName"), channelNumber(c))
         }
     }
 
@@ -202,25 +200,28 @@ object Api {
         send(Request.Builder().url("$base/recorded/$id/$path").put(ByteArray(0).toRequestBody()).build())
     }
 
-    /** 地上波の番組表。1局1列（ネットワーク内でserviceIdが最小のテレビサービス）、リモコンキー番号順 */
-    fun schedules(startAt: Long, endAt: Long): List<Column> {
+    /** 地上波の番組表。[all]がfalseの場合は1局1列（ネットワーク内でserviceIdが最小のテレビサービス）。3桁番号順。EPGStationは番組の無いサービスを返さない */
+    fun schedules(startAt: Long, endAt: Long, all: Boolean): List<Column> {
         val array = JSONArray(get("/schedules?startAt=$startAt&endAt=$endAt&isHalfWidth=true&GR=true&BS=false&CS=false&SKY=false"))
-        return (0 until array.length()).map { array.getJSONObject(it) }
+        val tv = (0 until array.length()).map { array.getJSONObject(it) }
             .filter { it.getJSONObject("channel").optInt("type") == 1 }
-            .groupBy { it.getJSONObject("channel").getInt("networkId") }.values
+        val shown = if (all) tv else tv.groupBy { it.getJSONObject("channel").getInt("networkId") }.values
             .map { schedules -> schedules.minBy { it.getJSONObject("channel").getInt("serviceId") } }
-            .sortedBy { it.getJSONObject("channel").optInt("remoteControlKeyId") }
-            .map { s ->
-                val channel = s.getJSONObject("channel")
-                val programs = s.getJSONArray("programs")
-                Column(
-                    channelId = channel.getLong("id"),
-                    name = channel.getString("name"),
-                    remoteControlKeyId = channel.optInt("remoteControlKeyId"),
-                    programs = (0 until programs.length()).map { parseProgram(programs.getJSONObject(it)) }.sortedBy { it.startAt },
-                )
-            }
+        return shown.map { s ->
+            val channel = s.getJSONObject("channel")
+            val programs = s.getJSONArray("programs")
+            Column(
+                channelId = channel.getLong("id"),
+                name = channel.getString("name"),
+                number = channelNumber(channel),
+                programs = (0 until programs.length()).map { parseProgram(programs.getJSONObject(it)) }.sortedBy { it.startAt },
+            )
+        }.sortedBy { it.number }
     }
+
+    // 3桁番号 = リモコンキー番号×10 + サービスIDの下位3ビット + 1（ARIB TR-B14）
+    private fun channelNumber(channel: JSONObject) =
+        "%03d".format(channel.optInt("remoteControlKeyId") * 10 + (channel.getInt("serviceId") and 7) + 1)
 
     fun reserves(): List<Reserve> {
         val reserves = JSONObject(get("/reserves?type=all&isHalfWidth=true&limit=10000")).getJSONArray("reserves")
