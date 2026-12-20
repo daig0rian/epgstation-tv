@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- res/animのアニメーションの長さ（ms）。Ui.ktのMOVE_MS・OPEN_MS・CLOSE_MSと同じ値にする -->
+<resources>
+    <integer name="move_ms">120</integer>
+    <integer name="open_ms">180</integer>
+    <integer name="close_ms">150</integer>
+</resources>

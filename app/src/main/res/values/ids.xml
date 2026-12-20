@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Ui.ktのsetOpenが表示・非表示の目標をViewのtagに持つ -->
+    <item name="open" type="id" />
+</resources>

@@ -76,7 +76,9 @@ class ReserveListActivity : AppCompatActivity() {
     private lateinit var titleText: TextView
     private lateinit var countText: TextView
     private lateinit var messageText: TextView
+    private lateinit var list: LinearLayout
     private val rowViews = mutableListOf<RowViews>()
+    private val focus by lazy { RowFocus(pageSize) { values -> rowViews.forEachIndexed { i, views -> views.root.setBackgroundColor(blendColor(ROW_COLOR, CURSOR_COLOR, values[i])) } } }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -177,6 +179,7 @@ class ReserveListActivity : AppCompatActivity() {
 
     private fun moveCursor(index: Int) {
         if (index !in rows.indices) return
+        if (index / pageSize != cursor / pageSize) list.fadeSwap()
         cursor = index
         render()
     }
@@ -256,7 +259,7 @@ class ReserveListActivity : AppCompatActivity() {
         pageText = label(17f).apply { gravity = Gravity.END }
         remainingText = label(HEADER_TEXT_SP)
         messageText = label(20f).apply { setPadding(dp(8), dp(24), 0, 0) }
-        val list = LinearLayout(this).apply {
+        list = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             if (mode == Mode.CONFLICT) addView(label(17f).apply {
                 // 予約できなかった番組は一覧に無いので、番組を文で示す
@@ -348,6 +351,7 @@ class ReserveListActivity : AppCompatActivity() {
     private fun render() {
         val page = cursor / pageSize
         pageText.text = formatPage(cursor, rows.size, pageSize)
+        focus.set(cursor - page * pageSize, List(pageSize) { rows.getOrNull(page * pageSize + it)?.key })
         val auto = rows.count { typeOf(it) == ReserveType.AUTO }
         countText.text = "${rows.size - auto}\n$auto"
         if (mode == Mode.WEEKLY) rules[targetId]?.let { titleText.text = "${mode.title}　${it.keyword}" }
@@ -359,7 +363,6 @@ class ReserveListActivity : AppCompatActivity() {
                 return@forEachIndexed
             }
             views.root.visibility = View.VISIBLE
-            views.root.setBackgroundColor(if (page * pageSize + i == cursor) CURSOR_COLOR else ROW_COLOR)
             views.bar.setBackgroundColor(if (mode == Mode.CONFLICT && row.reserve?.id == targetId) MARK_BLUE else 0xFF3C4044.toInt())
             views.dateTime.text = TextUtils.concat(formatDateColored(row.startAt, "M月d日(E)"), "\n${formatTime(row.startAt)}～${formatTime(row.endAt)}")
             views.channel.text = "地上D\n${channels[row.channelId]?.number.orEmpty()}"

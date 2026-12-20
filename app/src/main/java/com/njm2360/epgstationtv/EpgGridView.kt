@@ -6,6 +6,8 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.text.Layout
@@ -20,11 +22,21 @@ import android.text.style.ReplacementSpan
 import android.util.LruCache
 import android.util.TypedValue
 import android.view.View
+import android.view.animation.AnimationUtils
+import android.widget.FrameLayout
 import java.util.Calendar
 import java.util.concurrent.Executors
 
-/** 実機はメモリが少ないので、表示範囲の枠だけをCanvasに描く */
-class EpgGridView(context: Context) : View(context) {
+/** 実機はメモリが少ないので、表示範囲の枠だけをCanvasに描く。表示範囲とカーソルを変えた後はupdateを呼ぶ */
+class EpgGridView(context: Context) : FrameLayout(context) {
+
+    // 番組表の描き直しは実機で1回30ms以上かかる。カーソルは別のViewに描き、カーソルの移動では番組表を描き直さない
+    private val cells = object : View(context) {
+        override fun onDraw(canvas: Canvas) = drawGrid(canvas)
+    }
+    private val cursor = object : View(context) {
+        override fun onDraw(canvas: Canvas) = drawCursor(canvas)
+    }
 
     var columns = emptyList<Column>()
         set(value) {
@@ -40,10 +52,15 @@ class EpgGridView(context: Context) : View(context) {
                 generation++
                 layouts.evictAll()
             }
+            cells.invalidate()
         }
 
     /** キーは放送局ID */
     var logos = emptyMap<Long, Bitmap>()
+        set(value) {
+            field = value
+            cells.invalidate()
+        }
 
     var mode = MODES[DEFAULT_MODE]
         set(value) {
@@ -112,7 +129,26 @@ class EpgGridView(context: Context) : View(context) {
     private val columnWidth get() = (width - 2 * scaleWidth) / mode.channels
     private val hourHeight get() = (height - headerHeight) / mode.hours
 
+    // カーソルの枠。番組の枠の色に重ねて暗い方の色を残すので、文字は黒のまま見える
+    private val cursorPaint = Paint().apply {
+        color = CURSOR_COLOR
+        xfermode = PorterDuffXfermode(PorterDuff.Mode.DARKEN)
+    }
+
+    /** 描いているカーソルの枠と、動かし始めた位置・時刻。cursorFromがnullの場合は動かさない */
+    private val shownCursor = RectF()
+    private var cursorFrom: RectF? = null
+    private var cursorStart = 0L
+
+    // updateで描いた表示範囲
+    private var shownTop = 0L
+    private var shownOffset = 0
+    private var shownMode: Mode? = null
+    private var shownColumns: List<Column>? = null
+
     init {
+        addView(cells)
+        addView(cursor)
         applyMode()
     }
 
@@ -138,10 +174,66 @@ class EpgGridView(context: Context) : View(context) {
             generation++
             layouts.evictAll()
         }
-        invalidate()
+        cells.invalidate()
     }
 
-    override fun onDraw(canvas: Canvas) {
+    /** 表示範囲が変わった場合は番組表を描き直す。カーソルは1時間・1列・1ページの送りまでは前の位置から動かし、日付の移動と表示の切り替えではすぐに移す */
+    fun update() {
+        val same = mode === shownMode && columns === shownColumns
+        val step = Math.floorMod(offset - shownOffset, columns.size.coerceAtLeast(1))
+        val near = same && Math.abs(viewTop - shownTop) <= mode.hours * HOUR && (step <= 1 || step >= columns.size - 1)
+        if (!same || viewTop != shownTop || offset != shownOffset) cells.invalidate()
+        shownTop = viewTop
+        shownOffset = offset
+        shownMode = mode
+        shownColumns = columns
+        cursorFrom = if (near && cursorRect() != null && !shownCursor.isEmpty) RectF(shownCursor) else null
+        cursorStart = WAITING
+        cursor.invalidate()
+    }
+
+    /** カーソルの番組の枠。隠れた番組はnull */
+    private fun cursorRect(): RectF? {
+        val programs = columns.getOrNull(cursorColumn)?.programs ?: return null
+        val hidden = hidden.getOrNull(cursorColumn) ?: return null
+        if (hidden.getOrNull(cursorIndex) != false) return null
+        var next = cursorIndex + 1
+        while (next < programs.size && hidden[next]) next++
+        val bottom = programs.getOrNull(next)?.let { halfHourFloor(it.startAt) } ?: programs[next - 1].endAt
+        val x = scaleWidth + cursorSlot * columnWidth
+        return RectF(x + 1, timeY(halfHourFloor(programs[cursorIndex].startAt)) + 1, x + columnWidth, timeY(bottom))
+    }
+
+    private fun timeY(time: Long) = headerHeight + (time - viewTop) * hourHeight / HOUR
+
+    private fun drawCursor(canvas: Canvas) {
+        if (columns.isEmpty()) return
+        canvas.clipRect(scaleWidth, headerHeight, width - scaleWidth, height.toFloat())
+        val target = cursorRect()
+        if (target == null) {
+            shownCursor.setEmpty()
+            drawHiddenCursor(canvas, columnWidth, hourHeight)
+            return
+        }
+        val from = cursorFrom
+        // キーを受けたフレームは情報欄の書き換えで遅れる。そのフレームはカーソルを前の位置に描き、動く時間は次のフレームから数える
+        when (cursorStart) {
+            WAITING -> cursorStart = NEXT_FRAME
+            NEXT_FRAME -> cursorStart = AnimationUtils.currentAnimationTimeMillis()
+        }
+        val t = if (cursorStart == NEXT_FRAME) 0f else (AnimationUtils.currentAnimationTimeMillis() - cursorStart).toFloat() / MOVE_MS
+        if (from == null || t >= 1) {
+            shownCursor.set(target)
+        } else {
+            val f = ENTER_INTERPOLATOR.getInterpolation(t)
+            shownCursor.set(from.left + (target.left - from.left) * f, from.top + (target.top - from.top) * f,
+                from.right + (target.right - from.right) * f, from.bottom + (target.bottom - from.bottom) * f)
+            cursor.postInvalidateOnAnimation()
+        }
+        canvas.drawRect(shownCursor, cursorPaint)
+    }
+
+    private fun drawGrid(canvas: Canvas) {
         if (columns.isEmpty()) return
         val columnWidth = columnWidth
         val hourHeight = hourHeight
@@ -205,11 +297,10 @@ class EpgGridView(context: Context) : View(context) {
                 while (next < programs.size && hidden[next]) next++
                 // 下端は次の枠の上端。最後の番組は放送終了まで
                 val bottom = programs.getOrNull(next)?.let { halfHourFloor(it.startAt) } ?: programs[next - 1].endAt
-                drawCell(canvas, programs[i], halfHourFloor(programs[i].startAt), bottom, x, columnWidth, hourHeight, slot == cursorSlot && i == cursorIndex)
+                drawCell(canvas, programs[i], halfHourFloor(programs[i].startAt), bottom, x, columnWidth, hourHeight)
                 i = next
             }
         }
-        drawHiddenCursor(canvas, columnWidth, hourHeight)
         canvas.restore()
         prefetch()
     }
@@ -229,11 +320,11 @@ class EpgGridView(context: Context) : View(context) {
     }
 
     /** [startAt]・[endAt]は30分単位にそろえた値で、放送時間とはずれる */
-    private fun drawCell(canvas: Canvas, p: Program, startAt: Long, endAt: Long, x: Float, width: Float, hourHeight: Float, selected: Boolean) {
+    private fun drawCell(canvas: Canvas, p: Program, startAt: Long, endAt: Long, x: Float, width: Float, hourHeight: Float) {
         val top = headerHeight + (startAt - viewTop) * hourHeight / HOUR
         val bottom = headerHeight + (endAt - viewTop) * hourHeight / HOUR
         val genre = GENRE_COLORS[p.genre1]
-        fill.color = if (selected) CURSOR_COLOR else genre?.second ?: Color.WHITE
+        fill.color = genre?.second ?: Color.WHITE
         canvas.drawRect(x + 1, top + 1, x + width, bottom, fill)
         if (genre != null) {
             fill.color = genre.first
@@ -388,6 +479,10 @@ class EpgGridView(context: Context) : View(context) {
         )
         private const val DEFAULT_MODE = 2
         const val HOUR = 3_600_000L
+
+        // cursorStartの値。動き始める前
+        private const val WAITING = -1L
+        private const val NEXT_FRAME = -2L
         private const val HALF_HOUR = HOUR / 2
         private const val ELLIPSIS = "…"
 

@@ -1,7 +1,6 @@
 package com.njm2360.epgstationtv
 
 import android.graphics.Bitmap
-import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.text.TextUtils
@@ -16,6 +15,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import kotlin.math.roundToInt
 import androidx.activity.addCallback
 import androidx.appcompat.app.AppCompatActivity
 
@@ -38,7 +38,22 @@ class RecordedListActivity : AppCompatActivity() {
         val name: TextView,
         val count: TextView,
         val detail: TextView,
-    )
+    ) {
+        /** [t]は0（通常の行）～1（カーソルの行）。行を[height]に広げ、隠れていた2行目を下から出す */
+        fun drawFocus(t: Float, height: Int) {
+            val density = root.resources.displayMetrics.density
+            root.layoutParams.height = height
+            root.setBackgroundColor(blendColor(ROW_COLOR, CURSOR_COLOR, t))
+            // サムネイルの大きさが変わっても右の列をそろえる
+            (thumb.layoutParams as LinearLayout.LayoutParams).apply {
+                width = ((66 + (130 - 66) * t) * density).roundToInt()
+                this.height = height
+                rightMargin = ((8 + 130) * density).roundToInt() - width
+            }
+            detail.alpha = t
+            root.requestLayout()
+        }
+    }
 
     /** 録画一覧とまとめ番組の枠に1つずつ */
     private inner class Pane {
@@ -47,13 +62,26 @@ class RecordedListActivity : AppCompatActivity() {
         val message = label(20f).apply { setPadding(dp(8), dp(24), 0, 0) }
         val pageText = label(17f).apply { gravity = Gravity.END }
         val rowViews = List(PAGE_SIZE) { buildRow() }
+
+        // 行の高さは上から積み上げた度合いを丸めて決める。度合いの合計は1なので、一覧全体の高さは動く途中も変わらない
+        val focus = RowFocus(PAGE_SIZE) { values ->
+            val base = dp(ROW_HEIGHT_DP)
+            var total = 0f
+            var shown = 0
+            rowViews.forEachIndexed { i, views ->
+                total += values[i]
+                val extra = (total * base).roundToInt()
+                views.drawFocus(values[i], base + extra - shown)
+                shown = extra
+            }
+        }
+        val list = LinearLayout(this@RecordedListActivity).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(message)
+            rowViews.forEach { addView(it.root) }
+        }
         val view = LinearLayout(this@RecordedListActivity).apply {
             orientation = LinearLayout.VERTICAL
-            val list = LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-                addView(message)
-                rowViews.forEach { addView(it.root) }
-            }
             addView(list, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
             addView(pageText, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         }
@@ -199,6 +227,7 @@ class RecordedListActivity : AppCompatActivity() {
     private fun moveCursor(index: Int) {
         val pane = active
         if (index !in pane.rows.indices) return
+        if (index / PAGE_SIZE != pane.cursor / PAGE_SIZE) pane.list.fadeSwap()
         pane.cursor = index
         groupRuleId?.let { store.saveGroupCursor(it, pane.rows[index].head.id) }
         render()
@@ -207,6 +236,7 @@ class RecordedListActivity : AppCompatActivity() {
     private fun selectTab(index: Int) {
         tab = index
         main.cursor = 0
+        main.list.fadeSwap()
         rebuild(mainCursorKey = null)
     }
 
@@ -231,7 +261,7 @@ class RecordedListActivity : AppCompatActivity() {
 
     private fun play(r: Recorded, fromStart: Boolean) {
         if (r.isRecording || r.videoFileId == null) return
-        startActivity(PlaybackActivity.intent(this, r, fromStart))
+        PlaybackActivity.start(this, r, fromStart)
     }
 
     private fun toggleSelection(row: Row) {
@@ -410,16 +440,18 @@ class RecordedListActivity : AppCompatActivity() {
             setPadding(dp(120 + 1 + 10 + 120 + 1 + 10), 0, 0, 0)
             gravity = Gravity.CENTER_VERTICAL
         }
+        // 2行目は常に1行目の下に置き、行の高さで切って隠す。行を広げる途中で1行目の文字が動かないように
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            addView(line, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
-            addView(detail, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+            addView(line, LinearLayout.LayoutParams(MATCH_PARENT, dp(ROW_HEIGHT_DP)))
+            addView(detail, LinearLayout.LayoutParams(MATCH_PARENT, dp(ROW_HEIGHT_DP)))
         }
         val root = LinearLayout(this).apply {
-            gravity = Gravity.CENTER_VERTICAL
+            gravity = Gravity.TOP
             visibility = View.GONE
-            addView(thumb)
-            addView(column, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
+            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, dp(ROW_HEIGHT_DP)).apply { bottomMargin = dp(2) }
+            addView(thumb, LinearLayout.LayoutParams(dp(66), dp(ROW_HEIGHT_DP)))
+            addView(column, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         }
         return RowViews(root, thumb, marks, date, channel, name, count, detail)
     }
@@ -450,7 +482,7 @@ class RecordedListActivity : AppCompatActivity() {
             root.addView(keyGuide(), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         }
         renderPane(main)
-        group.view.visibility = if (groupRuleId != null) View.VISIBLE else View.GONE
+        group.view.setOpen(groupRuleId != null, scaleFrom = POPUP_SCALE_FROM)
         if (groupRuleId != null) renderPane(group)
     }
 
@@ -458,43 +490,42 @@ class RecordedListActivity : AppCompatActivity() {
         val page = pane.cursor / PAGE_SIZE
         pane.pageText.text = formatPage(pane.cursor, pane.rows.size, PAGE_SIZE)
         if (pane.rows.isEmpty()) pane.message.showMessage("録画がありません") else pane.message.visibility = View.GONE
+        pane.focus.set(pane.cursor - page * PAGE_SIZE, List(PAGE_SIZE) { pane.rows.getOrNull(page * PAGE_SIZE + it)?.key })
         pane.rowViews.forEachIndexed { i, views ->
             val index = page * PAGE_SIZE + i
             val row = pane.rows.getOrNull(index)
             if (row == null) {
                 views.root.visibility = View.GONE
             } else {
-                bindRow(views, row, focused = index == pane.cursor)
+                bindRow(views, row)
             }
         }
     }
 
-    private fun bindRow(views: RowViews, row: Row, focused: Boolean) {
+    private fun bindRow(views: RowViews, row: Row) {
         val r = row.head
         views.root.visibility = View.VISIBLE
-        views.root.layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, dp(if (focused) 74 else 37)).apply { bottomMargin = dp(2) }
-        views.root.setBackgroundColor(if (focused) CURSOR_COLOR else ROW_COLOR)
-        // サムネイルの大きさが変わっても右の列をそろえる
-        views.thumb.layoutParams = LinearLayout.LayoutParams(dp(if (focused) 130 else 66), dp(if (focused) 74 else 37))
-            .apply { rightMargin = dp(if (focused) 8 else 8 + 130 - 66) }
 
-        views.marks.removeAllViews()
         val ids = row.selectableIds
-        if (ids.isNotEmpty() && selected.containsAll(ids)) views.marks.addView(mark("✓", MARK_BLUE))
-        if (row.programs.any { !store.isWatched(it.id) }) views.marks.addView(mark("未", MARK_BLUE))
-        if (row.programs.any { it.isRecording }) views.marks.addView(mark("録画中", MARK_RED))
-        if (row.isGroup) views.marks.addView(mark("まとめ", MARK_GREEN))
-        if (!row.isGroup && r.isProtected) views.marks.addView(mark("プロテクト", MARK_GREY))
+        val marks = listOfNotNull(
+            ("✓" to MARK_BLUE).takeIf { ids.isNotEmpty() && selected.containsAll(ids) },
+            ("未" to MARK_BLUE).takeIf { row.programs.any { !store.isWatched(it.id) } },
+            ("録画中" to MARK_RED).takeIf { row.programs.any { it.isRecording } },
+            ("まとめ" to MARK_GREEN).takeIf { row.isGroup },
+            ("プロテクト" to MARK_GREY).takeIf { !row.isGroup && r.isProtected },
+        )
+        // 内容の変わらない行は作り直さない。作り直すとキーを受けたフレームが遅れる（RowFocus参照）
+        val content = listOf(row.key, marks, row.programs.size, r.name, r.startAt, r.endAt, channelText(r), r.thumbnailId)
+        if (views.root.tag == content) return
+        views.root.tag = content
+        views.marks.removeAllViews()
+        marks.forEach { (text, color) -> views.marks.addView(mark(text, color)) }
 
         views.date.text = formatDateColored(r.startAt)
         views.channel.text = channelText(r)
         views.name.text = programName(r.name)
         views.count.text = if (row.isGroup) "${row.programs.size}番組" else ""
-        val style = if (focused) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-        views.date.typeface = style
-        views.name.typeface = style
         views.detail.text = "開始時刻 ${formatTime(r.startAt)}    録画時間 ${formatLength(r)}"
-        views.detail.visibility = if (focused) View.VISIBLE else View.GONE
         bindThumbnail(views.thumb, r.thumbnailId)
     }
 
@@ -528,5 +559,8 @@ class RecordedListActivity : AppCompatActivity() {
     companion object {
         private const val TAG = "RecordedList"
         private const val PAGE_SIZE = 8
+
+        /** カーソルの無い行の高さ。カーソルの行は2行分 */
+        private const val ROW_HEIGHT_DP = 37
     }
 }

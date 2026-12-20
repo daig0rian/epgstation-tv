@@ -113,7 +113,6 @@ class EpgActivity : AppCompatActivity() {
         }.toMap()
         worker.post {
             grid.logos = logos
-            grid.invalidate()
         }
     }
 
@@ -139,7 +138,6 @@ class EpgActivity : AppCompatActivity() {
         rules = ruleList.associateBy { it.id }
         // 同じ番組の重複予約（isOverlap）は録画されないので、マークには使わない
         grid.reserves = list.filter { it.programId != null && !it.isOverlap }.associateBy { it.programId!! }
-        grid.invalidate()
         refreshDetail?.invoke()
     }
 
@@ -336,6 +334,7 @@ class EpgActivity : AppCompatActivity() {
             })
         }
         val dialog = Dialog(this, android.R.style.Theme_NoTitleBar_Fullscreen)
+        dialog.window?.setWindowAnimations(R.style.ScreenWindowAnimation)
         dialog.setContentView(screen(header(screenTitle("番組内容")), panel, keyGuide(Key.OK to "決定", Key.UP_DOWN to "スクロール", Key.BACK to "戻る")))
         refreshDetail = { button.text = if (grid.reserves[p.id] == null) "番組予約" else "予約修正" }
         refreshDetail?.invoke()
@@ -466,7 +465,7 @@ class EpgActivity : AppCompatActivity() {
                 if (program.description.isNotBlank()) append("\n").append(program.description.take(INFO_DESCRIPTION_CHARS), ForegroundColorSpan(0xFF4A4E52.toInt()), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
         } ?: ""
-        grid.invalidate()
+        grid.update()
     }
 
     private fun dayStart(ms: Long) = Calendar.getInstance().apply {

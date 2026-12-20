@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 再生画面との行き来。消える画面は上に置き、黒まで消してから次の画面を出す -->
+<alpha xmlns:android="http://schemas.android.com/apk/res/android"
+    android:duration="@integer/close_ms"
+    android:interpolator="@android:interpolator/accelerate_quad"
+    android:zAdjustment="top"
+    android:fromAlpha="1" android:toAlpha="0" />

@@ -1,6 +1,6 @@
 package com.njm2360.epgstationtv
 
-import android.content.Context
+import android.app.Activity
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Color
@@ -166,7 +166,7 @@ class PlaybackActivity : AppCompatActivity() {
             KeyEvent.KEYCODE_DPAD_RIGHT -> seekBy(30_000)
             KeyEvent.KEYCODE_DPAD_LEFT -> seekBy(-10_000)
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN ->
-                if (timeBar.visibility == View.VISIBLE) hideTimeBar.run() else showTimeBar()
+                if (timeBar.isOpen) hideTimeBar.run() else showTimeBar()
             else -> return super.dispatchKeyEvent(event)
         }
         return true
@@ -224,7 +224,7 @@ class PlaybackActivity : AppCompatActivity() {
 
     /** 最初のSTATE_READYまでと、一時停止中・早送り/早戻し中・エラー後は消さない */
     private fun showTimeBar() {
-        timeBar.visibility = View.VISIBLE
+        timeBar.setOpen(true, slideFrom = dp(TIME_BAR_SLIDE_DP).toFloat())
         updateTimeBar()
         handler.removeCallbacks(hideTimeBar)
         if (started && player.playerError == null && player.playWhenReady && trickLevel == 0) handler.postDelayed(hideTimeBar, TIME_BAR_MS)
@@ -232,7 +232,7 @@ class PlaybackActivity : AppCompatActivity() {
 
     private val hideTimeBar: Runnable = Runnable {
         handler.removeCallbacks(hideTimeBar)
-        timeBar.visibility = View.GONE
+        timeBar.setOpen(false, slideFrom = dp(TIME_BAR_SLIDE_DP).toFloat(), closeMs = TIME_BAR_CLOSE_MS)
     }
 
     private fun updateTimeBar() {
@@ -276,6 +276,11 @@ class PlaybackActivity : AppCompatActivity() {
         super.onStop()
     }
 
+    override fun finish() {
+        super.finish()
+        overridePendingTransition(R.anim.black_in, R.anim.black_out)
+    }
+
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
         player.release()
@@ -289,6 +294,8 @@ class PlaybackActivity : AppCompatActivity() {
         private const val EXTRA_NAME = "name"
         private const val EXTRA_FROM_START = "from_start"
         private const val TIME_BAR_MS = 5_000L
+        private const val TIME_BAR_CLOSE_MS = 250L
+        private const val TIME_BAR_SLIDE_DP = 40
         /** 短くすると早送り中に数字が読めない */
         private const val TIME_TEXT_INTERVAL_MS = 500L
         private const val WATCHED_MS = 30_000L
@@ -300,12 +307,15 @@ class PlaybackActivity : AppCompatActivity() {
         private const val FRAME_INTERVAL_MS = 400L
         private const val STEP_TIMEOUT_MS = 1_500L
 
-        fun intent(context: Context, recorded: Recorded, fromStart: Boolean): Intent =
-            Intent(context, PlaybackActivity::class.java)
+        /** 前の画面を黒まで消してから出す。戻る時も同じ（finish） */
+        fun start(activity: Activity, recorded: Recorded, fromStart: Boolean) {
+            activity.startActivity(Intent(activity, PlaybackActivity::class.java)
                 .putExtra(EXTRA_RECORDED_ID, recorded.id)
                 .putExtra(EXTRA_VIDEO_ID, recorded.videoFileId)
                 .putExtra(EXTRA_NAME, recorded.name)
-                .putExtra(EXTRA_FROM_START, fromStart)
+                .putExtra(EXTRA_FROM_START, fromStart))
+            activity.overridePendingTransition(R.anim.black_in, R.anim.black_out)
+        }
 
         fun formatDuration(ms: Long): String {
             val s = ms / 1000

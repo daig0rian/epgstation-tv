@@ -1,5 +1,7 @@
 package com.njm2360.epgstationtv
 
+import android.animation.ArgbEvaluator
+import android.animation.ValueAnimator
 import android.app.Dialog
 import android.content.Context
 import android.graphics.Canvas
@@ -18,10 +20,13 @@ import android.text.Spanned
 import android.text.TextUtils
 import android.text.style.ForegroundColorSpan
 import android.text.style.ReplacementSpan
+import android.view.Choreographer
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.Window
 import android.view.View
+import android.view.animation.AccelerateInterpolator
+import android.view.animation.DecelerateInterpolator
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.inputmethod.EditorInfo
@@ -49,7 +54,100 @@ const val MARK_GREY = 0xFF7B8085.toInt()
 private const val SATURDAY_COLOR = 0xFF1E5BC6.toInt()
 private const val SUNDAY_COLOR = 0xFFD0281E.toInt()
 
+// アニメーションの長さ（ms）。res/values/integers.xmlと同じ値にする。キー入力と状態はすぐ変え、描画だけを動かす
+/** カーソルの移動と表示内容の入れ替え */
+const val MOVE_MS = 120L
+
+/** 画面・ポップアップ・枠を出す */
+const val OPEN_MS = 180L
+
+/** 画面・枠を消す */
+const val CLOSE_MS = 150L
+
+/** ポップアップとまとめ番組の枠を出す時の大きさ。res/anim/popup_enter.xmlと同じ値にする */
+const val POPUP_SCALE_FROM = 0.96f
+
+/** 出るものは減速、消えるものは加速 */
+val ENTER_INTERPOLATOR = DecelerateInterpolator()
+val LEAVE_INTERPOLATOR = AccelerateInterpolator()
+
 fun Context.dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+
+/** [open]が目標の表示状態。非表示はアニメーションの終了時にGONEにする。途中で逆を呼んだ場合は描いている位置から戻す */
+fun View.setOpen(open: Boolean, scaleFrom: Float = 1f, slideFrom: Float = 0f, closeMs: Long = CLOSE_MS) {
+    if (open == isOpen) return
+    setTag(R.id.open, open)
+    animate().cancel()
+    if (open) {
+        if (visibility != View.VISIBLE) {
+            alpha = 0f
+            scaleX = scaleFrom
+            scaleY = scaleFrom
+            translationY = slideFrom
+            visibility = View.VISIBLE
+        }
+        animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f).setDuration(OPEN_MS).setInterpolator(ENTER_INTERPOLATOR)
+    } else {
+        animate().alpha(0f).scaleX(scaleFrom).scaleY(scaleFrom).translationY(slideFrom).setDuration(closeMs).setInterpolator(LEAVE_INTERPOLATOR)
+            // 消している途中に出した場合も終了時の処理が残ることがあるので、目標を確かめる
+            .withEndAction { if (!isOpen) visibility = View.GONE }
+    }
+}
+
+/** setOpenの目標。アニメーション中もvisibilityでなくこちらで判断する */
+val View.isOpen get() = getTag(R.id.open) as Boolean? ?: (visibility == View.VISIBLE)
+
+/** ページ・タブの切り替え。透明度を下げてから戻す */
+fun View.fadeSwap() {
+    animate().cancel()
+    alpha = minOf(alpha, 0.3f)
+    animate().alpha(1f).setDuration(MOVE_MS).setInterpolator(ENTER_INTERPOLATOR)
+}
+
+/**
+ * 一覧の画面上の行ごとのカーソルの度合い（0～1）を動かし、[draw]に全行分を渡す。行の項目が替わった場合（ページ・タブの切り替え）は動かさない。
+ * 全行を1つのアニメーションで同じ割合だけ動かすので、度合いの合計は途中で別のキーが来ても常に1になる
+ */
+class RowFocus(size: Int, private val draw: (FloatArray) -> Unit) {
+    private val degrees = FloatArray(size)
+    private val from = FloatArray(size)
+    private val targets = FloatArray(size)
+    private var keys: List<Any?>? = null
+    private var animator: ValueAnimator? = null
+    private val start = Choreographer.FrameCallback { animator?.start() }
+    private val startNext = Choreographer.FrameCallback { Choreographer.getInstance().postFrameCallback(start) }
+
+    /** [cursor]はカーソルの行の画面上の位置。[keys]は画面上の行ごとの項目 */
+    fun set(cursor: Int, keys: List<Any?>) {
+        val animate = keys == this.keys
+        if (animate && targets.indices.all { targets[it] == if (it == cursor) 1f else 0f }) return
+        this.keys = keys
+        animator?.cancel()
+        Choreographer.getInstance().removeFrameCallback(startNext)
+        Choreographer.getInstance().removeFrameCallback(start)
+        for (i in targets.indices) targets[i] = if (i == cursor) 1f else 0f
+        if (!animate) {
+            targets.copyInto(degrees)
+            draw(degrees)
+            return
+        }
+        degrees.copyInto(from)
+        animator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = MOVE_MS
+            interpolator = ENTER_INTERPOLATOR
+            addUpdateListener {
+                val f = it.animatedValue as Float
+                for (i in degrees.indices) degrees[i] = if (f == 1f) targets[i] else from[i] + (targets[i] - from[i]) * f
+                draw(degrees)
+            }
+        }
+        // キーを受けたフレームは行の作り直しで実機では100ms近くかかる。動く時間をそのフレームから数えると動きの大半が描かれないので、次のフレームから数える
+        Choreographer.getInstance().postFrameCallback(startNext)
+    }
+}
+
+/** [t]は0～1 */
+fun blendColor(from: Int, to: Int, t: Float) = ArgbEvaluator().evaluate(t, from, to) as Int
 
 fun Context.label(sizeSp: Float, color: Int = TEXT_COLOR) = TextView(this).apply {
     textSize = sizeSp
@@ -236,6 +334,8 @@ private class KeyIcon(context: Context, private val key: Key) : View(context) {
 fun Context.cursorBackground(normal: Int = Color.TRANSPARENT): Drawable = StateListDrawable().apply {
     addState(intArrayOf(android.R.attr.state_focused), ColorDrawable(CURSOR_COLOR))
     addState(intArrayOf(), ColorDrawable(normal))
+    setEnterFadeDuration(MOVE_MS.toInt())
+    setExitFadeDuration(MOVE_MS.toInt())
 }
 
 /** ポップアップとまとめ番組の枠の背景 */
@@ -269,6 +369,7 @@ private fun Context.popup(title: CharSequence?, body: View, widthDp: Int, keys: 
         window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         window?.setLayout(dp(widthDp), heightDp?.let { dp(it) } ?: WRAP_CONTENT)
         window?.setDimAmount(0f)
+        window?.setWindowAnimations(R.style.PopupAnimation)
         // Dialogは表示と消去のリスナーをメッセージキューで順に呼ぶ。ポップアップを閉じて次を開いた場合も、閉じた側の復元の後に次のキーを出す
         setOnShowListener {
             @Suppress("UNCHECKED_CAST")

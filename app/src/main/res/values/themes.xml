@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.App" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowAnimationStyle">@style/ScreenAnimation</item>
+    </style>
+
+    <!-- 画面の行き来。再生画面との行き来はPlaybackActivityで黒を挟むものに替える -->
+    <style name="ScreenAnimation">
+        <item name="android:activityOpenEnterAnimation">@anim/screen_enter</item>
+        <item name="android:activityOpenExitAnimation">@anim/hold</item>
+        <item name="android:activityCloseEnterAnimation">@anim/hold</item>
+        <item name="android:activityCloseExitAnimation">@anim/screen_exit</item>
+    </style>
+
+    <!-- 全画面のダイアログ（番組内容） -->
+    <style name="ScreenWindowAnimation">
+        <item name="android:windowEnterAnimation">@anim/screen_enter</item>
+        <item name="android:windowExitAnimation">@anim/screen_exit</item>
+    </style>
+
+    <style name="PopupAnimation">
+        <item name="android:windowEnterAnimation">@anim/popup_enter</item>
+        <item name="android:windowExitAnimation">@anim/popup_exit</item>
+    </style>
+</resources>
