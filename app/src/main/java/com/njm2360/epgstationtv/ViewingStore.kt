@@ -2,7 +2,7 @@ package com.njm2360.epgstationtv
 
 import android.content.Context
 
-/** 続きの位置・視聴済み・まとめ番組で最後に選んだ番組。EPGStationに保存するAPIが無いので本体に持つ */
+/** 続きの位置・視聴済み・まとめ番組で最後に選んだ番組・最後に再生した番組。EPGStationに保存するAPIが無いので本体に持つ */
 class ViewingStore(context: Context) {
     private val prefs = context.getSharedPreferences("viewing", Context.MODE_PRIVATE)
 
@@ -20,4 +20,8 @@ class ViewingStore(context: Context) {
     fun groupCursor(ruleId: Int) = prefs.getInt("group_$ruleId", -1)
 
     fun saveGroupCursor(ruleId: Int, recordedId: Int) = prefs.edit().putInt("group_$ruleId", recordedId).apply()
+
+    fun lastPlayed() = prefs.getInt("last_played", -1)
+
+    fun saveLastPlayed(recordedId: Int) = prefs.edit().putInt("last_played", recordedId).apply()
 }

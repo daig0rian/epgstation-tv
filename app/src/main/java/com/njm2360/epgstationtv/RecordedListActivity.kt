@@ -164,7 +164,8 @@ class RecordedListActivity : AppCompatActivity() {
                     this.available = available
                     channels = newChannels
                     recorded = newRecorded
-                    rebuild()
+                    // 画面を開いて最初の読み込みでは、最後に再生した番組の行（まとめ番組ではまとめの行）にカーソルを置く
+                    rebuild(cursorId = store.lastPlayed().takeIf { main.rows.isEmpty() })
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "load failed", e)
@@ -173,26 +174,24 @@ class RecordedListActivity : AppCompatActivity() {
         }
     }
 
-    /** まとめ番組の枠の番組が無くなった場合は枠を閉じる */
-    private fun rebuild(mainCursorKey: String? = main.rows.getOrNull(main.cursor)?.key) {
+    /** [cursorId]の番組を含む行がある場合は、[mainCursorKey]より優先してカーソルを置く。まとめ番組の枠の番組が無くなった場合は枠を閉じる */
+    private fun rebuild(mainCursorKey: String? = main.rows.getOrNull(main.cursor)?.key, cursorId: Int? = null) {
         val programs = recorded.filter(tabs[tab].second)
         selected.retainAll(recorded.map { it.id }.toSet())
-        main.setRows(
-            if (!grouped) {
-                programs.map { Row(listOf(it), false) }
-            } else {
-                val byRule = programs.filter { it.ruleId != null }.groupBy { it.ruleId }
-                programs.mapNotNull { r ->
-                    val group = byRule[r.ruleId]
-                    when {
-                        group == null || group.size < 2 -> Row(listOf(r), false)
-                        group[0] === r -> Row(group, true)
-                        else -> null
-                    }
+        val rows = if (!grouped) {
+            programs.map { Row(listOf(it), false) }
+        } else {
+            val byRule = programs.filter { it.ruleId != null }.groupBy { it.ruleId }
+            programs.mapNotNull { r ->
+                val group = byRule[r.ruleId]
+                when {
+                    group == null || group.size < 2 -> Row(listOf(r), false)
+                    group[0] === r -> Row(group, true)
+                    else -> null
                 }
-            },
-            mainCursorKey,
-        )
+            }
+        }
+        main.setRows(rows, rows.firstOrNull { row -> row.programs.any { it.id == cursorId } }?.key ?: mainCursorKey)
         groupRuleId?.let { ruleId ->
             val rows = groupRows(ruleId)
             if (rows.isEmpty()) groupRuleId = null else group.setRows(rows)
@@ -260,6 +259,7 @@ class RecordedListActivity : AppCompatActivity() {
 
     private fun play(r: Recorded, fromStart: Boolean) {
         if (r.isRecording || r.videoFileId == null) return
+        store.saveLastPlayed(r.id)
         PlaybackActivity.start(this, r, fromStart)
     }
 
