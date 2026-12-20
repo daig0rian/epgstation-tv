@@ -496,10 +496,10 @@ class EpgGridView(context: Context) : FrameLayout(context) {
 
         // キーはARIBのgenre1（6映画、1スポーツ、4音楽、3ドラマ、7アニメ/特撮）。値は（分の列の色、枠の色）
         private val GENRE_COLORS = mapOf(
-            6 to (0xFFD9AE7E.toInt() to 0xFFF6EBDD.toInt()),
-            1 to (0xFF8FCB8A.toInt() to 0xFFE6F4E4.toInt()),
-            4 to (0xFFB99BDB.toInt() to 0xFFF0E8F8.toInt()),
-            3 to (0xFFEE9CB0.toInt() to 0xFFFBE7EC.toInt()),
+            6 to (0xFFEE9CB0.toInt() to 0xFFFBE7EC.toInt()),
+            1 to (0xFFB99BDB.toInt() to 0xFFF0E8F8.toInt()),
+            4 to (0xFF8FCB8A.toInt() to 0xFFE6F4E4.toInt()),
+            3 to (0xFFD9AE7E.toInt() to 0xFFF6EBDD.toInt()),
             7 to (0xFF86BDE8.toInt() to 0xFFE3F0FA.toInt()),
         )
 
