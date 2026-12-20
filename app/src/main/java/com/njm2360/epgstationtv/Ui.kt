@@ -329,7 +329,10 @@ private class KeyIcon(context: Context, private val key: Key) : View(context) {
                 canvas.drawRect(cx + 2.8f * u, cy - 3 * u, cx + 4f * u, cy + 3 * u, paint)
             }
             Key.REWIND -> {
+                // 2つの三角形を1つのPathで描くと、実機では左の三角形の内側が塗られない。三角形ごとに描く
                 triangle(cx, cy, -3.5f * u, 3 * u)
+                canvas.drawPath(path, paint)
+                path.reset()
                 triangle(cx + 3.5f * u, cy, -3.5f * u, 3 * u)
                 canvas.drawPath(path, paint)
             }
@@ -663,14 +666,17 @@ fun TextView.showMessage(message: String) {
 /** 土曜は青、日曜は赤。色を付けるのは「(E)」、括弧が無い場合は末尾の曜日1文字 */
 fun formatDateColored(ms: Long, pattern: String = "M/d(E)"): CharSequence {
     val text = SpannableString(SimpleDateFormat(pattern, Locale.JAPAN).format(Date(ms)))
-    val color = when (Calendar.getInstance().apply { timeInMillis = ms }.get(Calendar.DAY_OF_WEEK)) {
-        Calendar.SATURDAY -> SATURDAY_COLOR
-        Calendar.SUNDAY -> SUNDAY_COLOR
-        else -> return text
-    }
+    val color = weekdayColor(ms) ?: return text
     val open = text.indexOf('(').takeIf { it >= 0 } ?: (text.length - 1)
     text.setSpan(ForegroundColorSpan(color), open, text.length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
     return text
+}
+
+/** 土曜は青、日曜は赤。平日はnull */
+fun weekdayColor(ms: Long) = when (Calendar.getInstance().apply { timeInMillis = ms }.get(Calendar.DAY_OF_WEEK)) {
+    Calendar.SATURDAY -> SATURDAY_COLOR
+    Calendar.SUNDAY -> SUNDAY_COLOR
+    else -> null
 }
 
 fun formatDate(ms: Long): String = SimpleDateFormat("M/d(E)", Locale.JAPAN).format(Date(ms))
