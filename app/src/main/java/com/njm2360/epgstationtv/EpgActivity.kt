@@ -77,6 +77,41 @@ class EpgActivity : AppCompatActivity() {
         super.onResume()
         // 予約一覧で変わった予約を反映する
         if (columns.isNotEmpty()) worker.execute { loadReserves(null) }
+        tick.run()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        grid.removeCallbacks(tick)
+    }
+
+    /** 毎分0秒に終了した番組を除く。番組の終了時刻は分の単位 */
+    private val tick = object : Runnable {
+        override fun run() {
+            if (columns.isNotEmpty()) dropEnded()
+            grid.postDelayed(this, MINUTE - System.currentTimeMillis() % MINUTE)
+        }
+    }
+
+    /** 終了した番組を除き、時間帯を現在時刻の正時から始める。開いた直後と同じ表示になる */
+    private fun dropEnded() {
+        val now = System.currentTimeMillis()
+        val column = grid.cursorColumn
+        val cursorId = cursorProgram()?.id
+        columns = columns.map { c -> Column(c.channelId, c.name, c.number, c.programs.drop(EpgGridView.firstEndingAfter(c.programs, now))) }
+        rangeStart = floorHour(now)
+        // 列を替えると、放送が始まった番組の分を消すため番組表を描き直す
+        grid.columns = columns
+        grid.viewTop = clampTop(grid.viewTop)
+        // カーソルは同じ番組に置く。終了した番組と、表示範囲の上端が進んで列から外れた番組は、同じ列の上端に放送中の番組に移す
+        val index = columns[column].programs.indexOfFirst { it.id == cursorId }
+        if (index >= 0 && columns[column].programs[index].endAt > cursorTop) {
+            grid.cursorIndex = index
+        } else {
+            grid.cursorIndex = indexAt(column, cursorTop)
+            cursorProgram()?.let { cursorTime = maxOf(it.startAt, cursorTop) }
+        }
+        render()
     }
 
     private fun loadSchedule() {
@@ -596,6 +631,7 @@ class EpgActivity : AppCompatActivity() {
         private const val TAG = "Epg"
         private const val KEY_ALL = "show_all"
         private const val KEY_CHANNELS = "channels"
+        private const val MINUTE = 60_000L
 
         /** 1局表示の表示日数 */
         private const val KEY_DAYS = "days"
