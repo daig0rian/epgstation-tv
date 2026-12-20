@@ -301,7 +301,7 @@ class RecordedListActivity : AppCompatActivity() {
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(12), dp(20), 0)
-            addView(box(text(r?.name)), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(4) })
+            addView(box(text(r?.let { programName(it.name) })), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(4) })
             addView(info)
             available?.let { bytes ->
                 addView(LinearLayout(this@RecordedListActivity).apply {
@@ -488,7 +488,7 @@ class RecordedListActivity : AppCompatActivity() {
 
         views.date.text = formatDateColored(r.startAt)
         views.channel.text = channelText(r)
-        views.name.text = r.name
+        views.name.text = programName(r.name)
         views.count.text = if (row.isGroup) "${row.programs.size}番組" else ""
         val style = if (focused) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
         views.date.typeface = style

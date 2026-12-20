@@ -324,7 +324,7 @@ class EpgActivity : AppCompatActivity() {
             addView(label(17f).apply { text = "${formatPeriod(p.startAt, p.endAt)}  ${column.name}" })
             if (attributes.isNotEmpty()) addView(label(16f, MARK_GREY).apply { text = attributes.joinToString("　") })
             addView(label(20f).apply {
-                text = p.name
+                text = programName(p.name)
                 typeface = Typeface.DEFAULT_BOLD
             }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(10) })
             addView(View(this@EpgActivity).apply { setBackgroundColor(ROW_LINE_COLOR) }, LinearLayout.LayoutParams(MATCH_PARENT, dp(1)).apply { topMargin = dp(12) })
@@ -444,7 +444,7 @@ class EpgActivity : AppCompatActivity() {
         val p = cursorProgram()
         periodText.text = p?.let { TextUtils.concat(formatDateColored(it.startAt, "M月d日(E)"), "\n${formatTime(it.startAt)}～${formatTime(it.endAt)}") } ?: ""
         infoText.text = p?.let { program ->
-            SpannableStringBuilder(program.name).apply {
+            SpannableStringBuilder(programName(program.name)).apply {
                 if (program.description.isNotBlank()) append("\n").append(program.description.take(INFO_DESCRIPTION_CHARS), ForegroundColorSpan(0xFF4A4E52.toInt()), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
         } ?: ""

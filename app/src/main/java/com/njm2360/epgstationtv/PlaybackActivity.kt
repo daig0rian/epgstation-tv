@@ -115,7 +115,7 @@ class PlaybackActivity : AppCompatActivity() {
 
     private fun buildTimeBar(name: String): View {
         val title = label(22f).apply {
-            this.text = name
+            this.text = programName(name)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         }

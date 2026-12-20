@@ -260,8 +260,8 @@ class ReserveListActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             if (mode == Mode.CONFLICT) addView(label(17f).apply {
                 // 予約できなかった番組は一覧に無いので、番組を文で示す
-                val target = if (targetId == 0) "${formatReservePeriod(conflictStart, conflictEnd)}の「${intent.getStringExtra(EXTRA_NAME)}」" else "選択中の予約"
-                text = "${target}と時間帯が重なる予約を表示しています。\n重複を解消するには、いずれかの予約を取り消してください。"
+                val target = if (targetId == 0) TextUtils.concat("${formatReservePeriod(conflictStart, conflictEnd)}の「", programName(intent.getStringExtra(EXTRA_NAME).orEmpty()), "」") else "選択中の予約"
+                text = TextUtils.concat(target, "と時間帯が重なる予約を表示しています。\n重複を解消するには、いずれかの予約を取り消してください。")
                 linePitch(22)
                 setPadding(dp(8), 0, 0, dp(8))
             })
@@ -363,7 +363,7 @@ class ReserveListActivity : AppCompatActivity() {
             views.bar.setBackgroundColor(if (mode == Mode.CONFLICT && row.reserve?.id == targetId) MARK_BLUE else 0xFF3C4044.toInt())
             views.dateTime.text = TextUtils.concat(formatDateColored(row.startAt, "M月d日(E)"), "\n${formatTime(row.startAt)}～${formatTime(row.endAt)}")
             views.channel.text = "地上D\n${channels[row.channelId]?.number.orEmpty()}"
-            views.name.text = row.name
+            views.name.text = programName(row.name)
             val type = typeOf(row)
             setMark(views.repeatMark, type.mark, MARK_BLUE)
             val r = row.reserve

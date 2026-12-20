@@ -16,6 +16,7 @@ import android.text.TextPaint
 import android.text.TextUtils
 import android.text.style.BackgroundColorSpan
 import android.text.style.ForegroundColorSpan
+import android.text.style.ReplacementSpan
 import android.util.LruCache
 import android.util.TypedValue
 import android.view.View
@@ -257,6 +258,7 @@ class EpgGridView(context: Context) : View(context) {
 
     /** 続きがある場合は、[line]（収まる最後の行）の末尾を「…」に替える */
     private fun drawEllipsized(canvas: Canvas, layout: StaticLayout, line: Int) {
+        val text = layout.text as Spanned
         val lineTop = layout.getLineTop(line).toFloat()
         canvas.save()
         canvas.clipRect(0f, 0f, layout.width.toFloat(), lineTop)
@@ -273,6 +275,8 @@ class EpgGridView(context: Context) : View(context) {
         } else {
             end = layout.getOffsetForHorizontal(line, limit)
             if (end > start && layout.getPrimaryHorizontal(end) > limit) end--
+            // 囲み文字（[字]など）の途中では切らない
+            text.getSpans(end, end, ReplacementSpan::class.java).forEach { if (text.getSpanEnd(it) > end) end = minOf(end, text.getSpanStart(it)) }
             cut = layout.getPrimaryHorizontal(end)
         }
         canvas.save()
@@ -281,7 +285,7 @@ class EpgGridView(context: Context) : View(context) {
         canvas.restore()
         // 「…」は直前の文字の色（番組名は黒、説明は灰色）
         val last = maxOf(start, end - 1)
-        val color = (layout.text as Spanned).getSpans(last, last + 1, ForegroundColorSpan::class.java).lastOrNull()?.foregroundColor ?: TEXT_COLOR
+        val color = text.getSpans(last, last + 1, ForegroundColorSpan::class.java).lastOrNull()?.foregroundColor ?: TEXT_COLOR
         val textColor = cellPaint.color
         cellPaint.color = color
         canvas.drawText(ELLIPSIS, cut, layout.getLineBaseline(line).toFloat(), cellPaint)
@@ -313,8 +317,17 @@ class EpgGridView(context: Context) : View(context) {
         canvas.drawPath(stripPath, stripBorder)
         val baseline = top + padding - cellPaint.ascent()
         canvas.drawText(MINUTES[(p.startAt / 60_000 % 60).toInt()], x + 1 + padding, baseline, minutePaint)
-        val name = TextUtils.ellipsize(p.name, cellPaint, columnWidth - minuteWidth - 2 * padding, TextUtils.TruncateAt.END)
-        canvas.drawText(name, 0, name.length, x + 1 + minuteWidth + padding, baseline, cellPaint)
+        // 囲み文字を描くため、Canvas.drawTextでなくLayoutで描く。上下の余白が無いので、1行目の基準線は上端から-ascent
+        val name = programName(p.name)
+        val layout = StaticLayout.Builder.obtain(name, 0, name.length, cellPaint, (columnWidth - minuteWidth - 2 * padding).toInt())
+            .setIncludePad(false)
+            .setMaxLines(1)
+            .setEllipsize(TextUtils.TruncateAt.END)
+            .build()
+        canvas.save()
+        canvas.translate(x + 1 + minuteWidth + padding, top + padding)
+        layout.draw(canvas)
+        canvas.restore()
     }
 
     private fun prefetch() {
@@ -348,7 +361,7 @@ class EpgGridView(context: Context) : View(context) {
             text.setSpan(BackgroundColorSpan(reserveMarkColor(r)), start, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             text.setSpan(ForegroundColorSpan(Color.WHITE), start, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
-        text.append(p.name)
+        text.append(programName(p.name))
         if (p.description.isNotBlank()) {
             text.append("\n").append(p.description, ForegroundColorSpan(DESCRIPTION_COLOR), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }

@@ -1,6 +1,7 @@
 package com.njm2360.epgstationtv
 
 import android.content.Context
+import android.text.TextUtils
 import android.util.Log
 import java.util.Calendar
 
@@ -50,10 +51,11 @@ fun Context.showReserveEdit(r: Reserve, rule: Rule?, run: (() -> Unit) -> Unit) 
 
 /** 予約の取り消しはどの画面でも確認してから[cancel]する */
 fun Context.confirmCancel(name: String, cancel: () -> Unit) =
-    showMenu("予約取り消し", listOf("はい" to cancel, "いいえ" to {}), message = "予約を取り消しますか？\n$name")
+    showMenu("予約取り消し", listOf("はい" to cancel, "いいえ" to {}), message = TextUtils.concat("予約を取り消しますか？\n", programName(name)))
 
 /** 予約修正の見出しの文 */
-fun reserveSummary(r: Reserve, type: ReserveType) = "${formatReservePeriod(r.startAt, r.endAt)}の${type.phrase}です。\n${r.name}"
+fun reserveSummary(r: Reserve, type: ReserveType): CharSequence =
+    TextUtils.concat("${formatReservePeriod(r.startAt, r.endAt)}の${type.phrase}です。\n", programName(r.name))
 
 /** [r]は予約が0件の毎週予約ではnull、[rule]は手動の予約ではnull。無効化・取り消しの後の操作が失敗すると予約が残らない */
 fun Context.showReserveChange(r: Reserve?, rule: Rule?, run: (() -> Unit) -> Unit) {
