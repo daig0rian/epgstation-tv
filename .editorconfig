@@ -10,6 +10,8 @@ trim_trailing_whitespace = true
 
 [*.{kt,kts}]
 ktlint_code_style = android_studio
+max_line_length = off
+ktlint_standard_no-wildcard-imports = disabled
 
 [*.{yml,yaml}]
 indent_size = 2

@@ -6,4 +6,13 @@ buildscript {
 }
 plugins {
     id("com.android.application") version "9.5.3" apply false
+    id("org.jlleitschuh.gradle.ktlint") version "15.0.1"
+}
+
+// 書式は.editorconfigの設定に従ってktlintが決める。ktlintFormatで整形し、ktlintCheckで検査する
+allprojects {
+    apply(plugin = "org.jlleitschuh.gradle.ktlint")
+    configure<org.jlleitschuh.gradle.ktlint.KtlintExtension> {
+        version.set("2.0.0")
+    }
 }

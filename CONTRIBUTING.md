@@ -19,3 +19,5 @@
 ## ビルド
 
 JDK 21とAndroid SDKを用意し、`./gradlew assembleDebug`を実行する。
+
+コードの書式はCIがktlintで検査する。コミットの前に`./gradlew ktlintFormat`で整形する。
