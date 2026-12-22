@@ -476,7 +476,7 @@ class EpgGridView(context: Context) : FrameLayout(context) {
         cellPaint.color = textColor
     }
 
-    /** カーソルが[cursorRect]がnullの番組にある場合、次の枠との境界の上（境界の上に収まらない場合は表示範囲の上端）に開始の分と番組名の帯を重ねる */
+    /** カーソルが[cursorRect]がnullの番組にある場合、次の枠との境界の上（境界の上に収まらない場合は表示範囲の上端）に開始の分と番組名（予約がある場合は前に「予」）の帯を重ねる */
     private fun drawHiddenCursor(canvas: Canvas, columnWidth: Float) {
         val programs = columns.getOrNull(cursorColumn)?.programs ?: return
         val hidden = hidden.getOrNull(cursorColumn) ?: return
@@ -498,7 +498,7 @@ class EpgGridView(context: Context) : FrameLayout(context) {
         // 枠と同じく、表示範囲の上端より前に始まった番組は分を書かない
         if (p.startAt >= slotTop(cursorSlot)) canvas.drawText(MINUTES[(p.startAt / MINUTE % 60).toInt()], x + 1 + cut + padding, baseline, minutePaint)
         // 囲み文字を描くため、Canvas.drawTextでなくLayoutで描く。上下の余白が無いので、1行目の基準線は上端から-ascent
-        val name = programName(p.name)
+        val name = markedName(p, reserveColors[p.id])
         val layout = StaticLayout.Builder.obtain(name, 0, name.length, cellPaint, (columnWidth - cut - minuteWidth - 2 * padding).toInt())
             .setIncludePad(false)
             .setMaxLines(1)
@@ -535,13 +535,7 @@ class EpgGridView(context: Context) : FrameLayout(context) {
     private fun buildLayout(p: Program, paint: TextPaint, mark: Int? = null): StaticLayout {
         val width = (columnWidth - minuteWidth - 2 * padding).toInt()
         val maxHeight = minOf((p.endAt - p.startAt) * hourHeight / HOUR, height - headerHeight)
-        val text = SpannableStringBuilder()
-        if (mark != null) {
-            text.append(MARK)
-            text.setSpan(BackgroundColorSpan(mark), 0, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            text.setSpan(ForegroundColorSpan(Color.WHITE), 0, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        }
-        text.append(programName(p.name))
+        val text = markedName(p, mark)
         if (p.description.isNotBlank()) {
             text.append("\n").append(p.description, ForegroundColorSpan(DESCRIPTION_COLOR), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
@@ -553,6 +547,17 @@ class EpgGridView(context: Context) : FrameLayout(context) {
             // 上下の余白を足さない。7チャンネル（5時間）の30分の枠に2行を収めるため
             .setIncludePad(false)
             .build()
+    }
+
+    /** 番組名の前に「予」を付ける。[mark]は「予」の色で、nullの場合は付けない */
+    private fun markedName(p: Program, mark: Int?): SpannableStringBuilder {
+        val text = SpannableStringBuilder()
+        if (mark != null) {
+            text.append(MARK)
+            text.setSpan(BackgroundColorSpan(mark), 0, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            text.setSpan(ForegroundColorSpan(Color.WHITE), 0, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        return text.append(programName(p.name))
     }
 
     private fun textPaint(color: Int = TEXT_COLOR) = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
