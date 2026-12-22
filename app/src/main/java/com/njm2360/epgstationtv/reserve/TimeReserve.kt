@@ -17,7 +17,7 @@ fun Context.showTimeReserve(initial: TimeSlot, r: Reserve?, rule: Rule?, worker:
         worker.post {
             showTimeSettings(initial, channels, if (r == null) "予約を登録する" else "修正を反映する") { slot, channelName ->
                 onApply()
-                // 時間指定予約を変えずに登録すると、EPGStationは同じ内容の予約として拒否する
+                // 時間指定予約を変えずに登録すると、EPGStationは同じ内容の予約があるとしてエラーを返す
                 if (slot != initial || r?.programId != null || r == null) run { applyTimeSlot(slot, channelName, r, rule) }
             }
         }
@@ -31,6 +31,7 @@ fun Context.showTimeReserve(initial: TimeSlot, r: Reserve?, rule: Rule?, worker:
 private fun Context.showTimeSettings(initial: TimeSlot, channels: List<Pair<Long, Channel>>, button: String, apply: (TimeSlot, String) -> Unit) {
     var slot = initial
     var refresh = {}
+
     fun channel() = channels.firstOrNull { it.first == slot.channelId }?.second
 
     /** 長さを変えずに移す */
@@ -60,23 +61,30 @@ private fun Context.showTimeSettings(initial: TimeSlot, channels: List<Pair<Long
         SettingRow("毎週予約設定", { weekLabel(slot.week, sameDay()) }),
         SettingRow("放送種別／チャンネル", { "◀　$BROADCAST_LABEL ${channel()?.let { "${it.number} ${it.name}" }.orEmpty()}　▶" }, side = ::moveChannel),
         SettingRow(
-            "開始時刻", { "◀　${formatTime(slot.startAt)}　▶" },
-            repeatSide = { setStart(stepQuarter(slot.startAt, it)) }, side = { setStart(slot.startAt + it * MINUTE) },
+            "開始時刻",
+            { "◀　${formatTime(slot.startAt)}　▶" },
+            repeatSide = { setStart(stepQuarter(slot.startAt, it)) },
+            side = { setStart(slot.startAt + it * MINUTE) }
         ),
         SettingRow(
-            "終了時刻", { "◀　${if (dayStart(slot.startAt) == dayStart(slot.endAt)) "" else "翌日 "}${formatTime(slot.endAt)}　▶" },
-            repeatSide = { setEnd(stepQuarter(slot.endAt, it)) }, side = { setEnd(slot.endAt + it * MINUTE) },
-        ),
+            "終了時刻",
+            { "◀　${if (dayStart(slot.startAt) == dayStart(slot.endAt)) "" else "翌日 "}${formatTime(slot.endAt)}　▶" },
+            repeatSide = { setEnd(stepQuarter(slot.endAt, it)) },
+            side = { setEnd(slot.endAt + it * MINUTE) }
+        )
     )
+
     fun error(): String? = when {
         slot.startAt == slot.endAt -> "開始時刻と終了時刻が同じです"
         slot.week == 0 && slot.endAt <= System.currentTimeMillis() -> "終了時刻が過ぎています"
         else -> null
     }
     refresh = showSettings("時間指定予約", button, rows, buttonLast = true, valueDp = 320) { index ->
-        if (index == 1) showWeekSetting(slot.week, sameDay()) {
-            slot = slot.copy(week = it)
-            refresh()
+        if (index == 1) {
+            showWeekSetting(slot.week, sameDay()) {
+                slot = slot.copy(week = it)
+                refresh()
+            }
         }
         if (index != rows.size) return@showSettings false
         val error = error()
@@ -86,8 +94,7 @@ private fun Context.showTimeSettings(initial: TimeSlot, channels: List<Pair<Long
 }
 
 /** [time]の次か前の、15分単位の時刻。日本時間は時間単位の時差なので、UTCのまま計算してよい */
-private fun stepQuarter(time: Long, delta: Int) =
-    if (delta > 0) (Math.floorDiv(time, QUARTER) + 1) * QUARTER else Math.floorDiv(time - 1, QUARTER) * QUARTER
+private fun stepQuarter(time: Long, delta: Int) = if (delta > 0) (Math.floorDiv(time, QUARTER) + 1) * QUARTER else Math.floorDiv(time - 1, QUARTER) * QUARTER
 
 /** 予約を登録するか、[r]と[rule]の予約を[slot]に変える。別スレッドで呼ぶ */
 private fun applyTimeSlot(slot: TimeSlot, channelName: String, r: Reserve?, rule: Rule?) {
@@ -99,12 +106,16 @@ private fun applyTimeSlot(slot: TimeSlot, channelName: String, r: Reserve?, rule
                 Api.setRuleSlot(rule.id, slot, name)
                 settleRule(rule.id, before)
             }
+
             slot.week != 0 -> {
                 settleRule(Api.addRule(slot, name), emptySet())
                 r?.let { Api.deleteReserve(it.id) }
             }
+
             rule != null -> replaceRule(rule) { Api.addReserve(slot, name) }
+
             r != null -> replaceReserve(r) { Api.addReserve(slot, name) }
+
             else -> Api.addReserve(slot, name)
         }
     } catch (e: ReserveConflictException) {
@@ -138,6 +149,7 @@ private fun slotName(slot: TimeSlot, channelName: String): String {
     val program = Api.schedules(startAt, startAt + MINUTE, all = true).firstOrNull { it.channelId == slot.channelId }?.programAt(startAt)?.name
     return when {
         slot.week == 0 -> program ?: "$channelName ${formatReservePeriod(slot.startAt, slot.endAt)}"
+
         // 毎週予約の名前は、すべての回に合うよう回ごとの見出しを除く
         else -> program?.let { weeklyKeyword(it).ifEmpty { it } } ?: "$channelName ${formatTime(slot.startAt)}～${formatTime(slot.endAt)}"
     }

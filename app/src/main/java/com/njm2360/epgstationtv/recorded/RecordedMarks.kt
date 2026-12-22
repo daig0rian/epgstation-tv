@@ -58,7 +58,9 @@ private class SheetsDrawable(color: Int, private val step: Float) : Drawable() {
     }
 
     override fun setAlpha(alpha: Int) {}
+
     override fun setColorFilter(filter: ColorFilter?) {}
+
     @Deprecated("Deprecated in Java")
     override fun getOpacity() = PixelFormat.TRANSLUCENT
 }

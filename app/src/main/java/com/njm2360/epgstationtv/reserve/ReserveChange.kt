@@ -7,11 +7,13 @@ import java.util.Calendar
 fun changeReserve(r: Reserve?, rule: Rule?, week: Int) {
     when {
         rule == null -> addRepeatRule(r!!.channelId, r.name, r.startAt, r.endAt, week)
+
         week == 0 -> try {
             replaceRule(rule) { r?.programId?.let { Api.addReserve(it) } }
         } catch (e: ReserveConflictException) {
             throw RefusedReserveException(r!!.name, r.startAt, r.endAt)
         }
+
         else -> {
             val before = ruleReserveIds(rule.id)
             Api.setRuleTimes(rule.id, repeatTimes(week, rule.repeatHour!!))
@@ -20,13 +22,13 @@ fun changeReserve(r: Reserve?, rule: Rule?, week: Int) {
     }
 }
 
-/** ルールを無効にして1回だけの予約を[add]する。EPGStationは有効なルールの予約がある番組へのPOST /reservesを拒否するので、ルールを先に無効にする */
+/** ルールを無効にして1回だけの予約を[add]する。EPGStationは有効なルールの予約がある番組へのPOST /reservesにエラーを返すので、ルールを先に無効にする */
 fun replaceRule(rule: Rule, add: () -> Unit) {
     Api.disableRule(rule.id)
     try {
         add()
     } catch (e: Exception) {
-        // 無効にして空いたチューナーをほかのルールの重複していた予約が使うと、[add]は断られる。画面を閉じて中断した場合もルールを戻せるように、割り込みを解除する
+        // 無効にして空いたチューナーをほかのルールの重複していた予約が使うと、[add]は[ReserveConflictException]で失敗する。画面を閉じて中断した場合もルールを戻せるように、割り込みを解除する
         Thread.interrupted()
         Api.enableRule(rule.id)
         settleRule(rule.id, emptySet())

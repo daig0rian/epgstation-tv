@@ -17,7 +17,7 @@ class Recorded(
     val isProtected: Boolean,
     val thumbnailId: Int?,
     val videoFileId: Int?,
-    val videoSize: Long,
+    val videoSize: Long
 ) {
     val isDeletable get() = !isProtected && !isRecording
     val isFinalEpisode get() = "[終]" in name
@@ -34,7 +34,7 @@ class Program(
     /** 「1080i」の形。無い場合は空 */
     val videoResolution: String,
     /** ARIBの音声のcomponent_type */
-    val audioComponentType: Int?,
+    val audioComponentType: Int?
 )
 
 /** [number]は3桁のチャンネル番号。[isTv]はワンセグやデータ放送でないテレビサービス */
@@ -59,7 +59,7 @@ class Reserve(
     val endAt: Long,
     val name: String,
     val description: String,
-    val extended: String,
+    val extended: String
 ) {
     /** 録画がチューナーを使っているか。EPGStationは開始時刻の15秒前からチューナーを使う */
     fun isRecordingAt(time: Long) = !isSkip && !isOverlap && (!isConflict || isConflictRecording) && time in startAt - RECORDING_LEAD_MS until endAt
@@ -91,9 +91,8 @@ fun dayBit(ms: Long) = 1 shl (Calendar.getInstance().apply { timeInMillis = ms }
 private const val FOLLOW_HOURS = 3
 
 /** [hour]時台に始まる番組の毎週予約の時間帯。EPGStationの時間帯は曜日をまたがないので、0時をまたぐ分は隣の曜日の条件に分ける。Web画面は先頭の条件だけを読み書きするので、[week]の条件を先頭にする */
-fun repeatTimes(week: Int, hour: Int): List<RuleTime> =
-    (hour - FOLLOW_HOURS..hour + FOLLOW_HOURS).groupBy { Math.floorDiv(it, 24) }.entries.sortedBy { it.key.absoluteValue }
-        .map { (day, hours) -> RuleTime(shiftWeek(week, day), Math.floorMod(hours.first(), 24), hours.size) }
+fun repeatTimes(week: Int, hour: Int): List<RuleTime> = (hour - FOLLOW_HOURS..hour + FOLLOW_HOURS).groupBy { Math.floorDiv(it, 24) }.entries.sortedBy { it.key.absoluteValue }
+    .map { (day, hours) -> RuleTime(shiftWeek(week, day), Math.floorMod(hours.first(), 24), hours.size) }
 
 /** [week]の各曜日を[days]日後にずらす */
 private fun shiftWeek(week: Int, days: Int): Int {
@@ -119,7 +118,7 @@ class Rule(
     val keyword: String,
     val enable: Boolean,
     isTimeSpecification: Boolean,
-    hasOtherConditions: Boolean,
+    hasOtherConditions: Boolean
 ) {
     val week get() = times.firstOrNull()?.week ?: 0
 

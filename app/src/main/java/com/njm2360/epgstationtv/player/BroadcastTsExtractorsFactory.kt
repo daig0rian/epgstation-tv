@@ -61,8 +61,8 @@ class BroadcastTsExtractorsFactory(private val recording: Boolean) : ExtractorsF
             SubtitleParser.Factory.UNSUPPORTED,
             adjuster,
             PayloadReaderFactory(),
-            TIMESTAMP_SEARCH_BYTES,
-        ),
+            TIMESTAMP_SEARCH_BYTES
+        )
     )
 
     /**
@@ -119,7 +119,7 @@ class BroadcastTsExtractorsFactory(private val recording: Boolean) : ExtractorsF
         override fun release() = ts.release()
     }
 
-    /** クラス説明の5。TsExtractorはPMTを読むまでESを読まず、読んだ後は自分で先頭に戻るので、最初の位置だけを変える */
+    /** クラス説明の5。TsExtractorはPMTを読むまでESを読まず、PMTを読んだ後はTsExtractorが先頭に戻るので、最初の位置だけを変える */
     private class MiddlePmtExtractor(private val ts: TsExtractor) : Extractor by ts {
         private var started = false
 
@@ -140,14 +140,15 @@ class BroadcastTsExtractorsFactory(private val recording: Boolean) : ExtractorsF
         override fun createPayloadReader(streamType: Int, esInfo: TsPayloadReader.EsInfo): TsPayloadReader? = when {
             streamType == TsExtractor.TS_STREAM_TYPE_AAC_ADTS ->
                 PesReader(PtsCarryingReader(AdtsReader(false, esInfo.language, audioRole(esInfo.descriptorBytes), MimeTypes.VIDEO_MP2T)))
+
             // TsExtractorはstream_type 0x06で既知の記述子が無いESを-1にして渡す
             streamType == -1 && isCaption(esInfo.descriptorBytes) -> PesReader(AribCaptionReader())
+
             else -> default.createPayloadReader(streamType, esInfo)
         }
 
         /** タグが無い場合は主音声とみなす */
-        private fun audioRole(descriptors: ByteArray) =
-            if ((componentTag(descriptors) ?: 0x10) == 0x10) C.ROLE_FLAG_MAIN else C.ROLE_FLAG_ALTERNATE
+        private fun audioRole(descriptors: ByteArray) = if ((componentTag(descriptors) ?: 0x10) == 0x10) C.ROLE_FLAG_MAIN else C.ROLE_FLAG_ALTERNATE
     }
 
     /**
@@ -180,7 +181,7 @@ class BroadcastTsExtractorsFactory(private val recording: Boolean) : ExtractorsF
                     .setLanguage("jpn")
                     .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
                     .setCueReplacementBehavior(Format.CUE_REPLACEMENT_BEHAVIOR_REPLACE)
-                    .build(),
+                    .build()
             )
         }
 
@@ -206,8 +207,7 @@ class BroadcastTsExtractorsFactory(private val recording: Boolean) : ExtractorsF
     }
 
     /** クラス説明の2と3 */
-    private class PtsCarryingReader(private val reader: ElementaryStreamReader) :
-        ElementaryStreamReader by reader {
+    private class PtsCarryingReader(private val reader: ElementaryStreamReader) : ElementaryStreamReader by reader {
         private var synced = false
         private var hasTime = false
 
@@ -295,12 +295,10 @@ class BroadcastTsExtractorsFactory(private val recording: Boolean) : ExtractorsF
             return null
         }
 
-        private fun isSync(b: ByteArray, i: Int) =
-            b[i].toInt() and 0xFF == 0xFF && b[i + 1].toInt() and 0xF6 == 0xF0
+        private fun isSync(b: ByteArray, i: Int) = b[i].toInt() and 0xFF == 0xFF && b[i + 1].toInt() and 0xF6 == 0xF0
 
         // ID・プロファイル・サンプリング周波数・チャンネル構成を比べる
-        private fun sameFixedHeader(b: ByteArray, i: Int, j: Int) =
-            b[i + 1] == b[j + 1] && b[i + 2] == b[j + 2] && (b[i + 3].toInt() and 0xC0) == (b[j + 3].toInt() and 0xC0)
+        private fun sameFixedHeader(b: ByteArray, i: Int, j: Int) = b[i + 1] == b[j + 1] && b[i + 2] == b[j + 2] && (b[i + 3].toInt() and 0xC0) == (b[j + 3].toInt() and 0xC0)
 
         private fun dropBefore(offset: Int) {
             val buf = pending.toByteArray()

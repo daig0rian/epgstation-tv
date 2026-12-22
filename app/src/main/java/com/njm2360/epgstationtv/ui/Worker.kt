@@ -15,12 +15,14 @@ class Worker(private val activity: AppCompatActivity, private val tag: String) {
     private val handler = Handler(Looper.getMainLooper())
 
     init {
-        activity.lifecycle.addObserver(LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_DESTROY) {
-                executor.shutdownNow()
-                handler.removeCallbacksAndMessages(null)
+        activity.lifecycle.addObserver(
+            LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_DESTROY) {
+                    executor.shutdownNow()
+                    handler.removeCallbacksAndMessages(null)
+                }
             }
-        })
+        )
     }
 
     /** 画面を閉じた後は実行しない */
@@ -28,7 +30,7 @@ class Worker(private val activity: AppCompatActivity, private val tag: String) {
         try {
             executor.execute(task)
         } catch (e: RejectedExecutionException) {
-            // 閉じた時に実行中だった処理が次の処理を出した場合。捨てる
+            // 画面を閉じた時に実行中だった処理が次の処理を追加した場合。追加した処理は捨てる
         }
     }
 

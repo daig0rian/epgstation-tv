@@ -41,8 +41,7 @@ class ChunkedRangeDataSource(private val upstream: HttpDataSource, private val i
     private var chunkRemaining = 0L
     private var nextChunkSize = FIRST_CHUNK_BYTES
 
-    override fun addTransferListener(transferListener: TransferListener) =
-        upstream.addTransferListener(transferListener)
+    override fun addTransferListener(transferListener: TransferListener) = upstream.addTransferListener(transferListener)
 
     override fun open(dataSpec: DataSpec): Long {
         passthrough = dataSpec.length != C.LENGTH_UNSET.toLong()

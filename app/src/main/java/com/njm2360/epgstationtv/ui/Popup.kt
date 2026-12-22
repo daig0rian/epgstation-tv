@@ -11,10 +11,10 @@ import android.text.InputType
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.KeyEvent
-import android.view.Window
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.view.Window
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -50,12 +50,15 @@ private fun Context.popup(title: CharSequence?, body: View, widthDp: Int, keys: 
         background = frameBackground(4, 2)
         setPadding(dp(2), dp(2), dp(2), dp(10))
         if (title != null) {
-            addView(label(18f, Color.WHITE).apply {
-                text = title
-                maxLines = 2
-                background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xFF6A6E73.toInt(), BAND_COLOR))
-                setPadding(dp(16), dp(8), dp(16), dp(8))
-            }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            addView(
+                label(18f, Color.WHITE).apply {
+                    text = title
+                    maxLines = 2
+                    background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xFF6A6E73.toInt(), BAND_COLOR))
+                    setPadding(dp(16), dp(8), dp(16), dp(8))
+                },
+                LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
+            )
         }
         addView(body, LinearLayout.LayoutParams(MATCH_PARENT, if (heightDp == null) WRAP_CONTENT else 0, 1f))
     }
@@ -67,8 +70,11 @@ private fun Context.popup(title: CharSequence?, body: View, widthDp: Int, keys: 
 
     /** 後ろがポップアップの場合は隠し、画面の場合は暗くする。INVISIBLEにするとカーソルの位置が失われるので、透明にする */
     fun setBehind(open: Boolean) {
-        if (parentPanel == null) screen?.setDimmed(open, bottomInset)
-        else parentPanel.animate().alpha(if (open) 0f else 1f).setDuration(if (open) OPEN_MS else CLOSE_MS)
+        if (parentPanel == null) {
+            screen?.setDimmed(open, bottomInset)
+        } else {
+            parentPanel.animate().alpha(if (open) 0f else 1f).setDuration(if (open) OPEN_MS else CLOSE_MS)
+        }
     }
     panel.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
         override fun onViewAttachedToWindow(v: View) {
@@ -108,13 +114,13 @@ private fun Context.popup(title: CharSequence?, body: View, widthDp: Int, keys: 
 }
 
 /** [select]は項目選択に使う十字キー。nullは項目が1つ */
-private fun popupKeys(select: Key?): KeyEntries =
-    listOfNotNull(select?.let { it to "項目選択" }, Key.OK to "決定", Key.BACK to "戻る")
+private fun popupKeys(select: Key?): KeyEntries = listOfNotNull(select?.let { it to "項目選択" }, Key.OK to "決定", Key.BACK to "戻る")
 
 /** 端の項目で上下キーを押した場合に、反対側の端の項目へフォーカスを移す */
 private fun LinearLayout.setLoop() {
     val items = children.filter { it.isFocusable }.toList()
     if (items.size < 2) return
+
     fun link(from: View, key: Int, to: View) = from.setOnKeyListener { _, keyCode, event ->
         if (keyCode != key) return@setOnKeyListener false
         if (event.action == KeyEvent.ACTION_DOWN) {
@@ -203,7 +209,7 @@ fun Context.showMenu(
     adjust: AdjustRow? = null,
     loop: Boolean = false,
     itemGravity: Int = Gravity.CENTER,
-    gapAfter: Int = -1,
+    gapAfter: Int = -1
 ) {
     val list = LinearLayout(this).apply {
         orientation = if (horizontal) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
@@ -221,11 +227,20 @@ fun Context.showMenu(
     }
     val body = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        if (contentScroll != null) addView(contentScroll, LinearLayout.LayoutParams(MATCH_PARENT, dp(MAX_CONTENT_DP)))
-        else content?.let { addView(it) }
+        if (contentScroll != null) {
+            addView(contentScroll, LinearLayout.LayoutParams(MATCH_PARENT, dp(MAX_CONTENT_DP)))
+        } else {
+            content?.let { addView(it) }
+        }
         addView(list)
     }
-    val select = if (items.count { it.second != null } + (if (adjust != null) 1 else 0) < 2) null else if (horizontal) Key.LEFT_RIGHT else Key.UP_DOWN
+    val select = if (items.count { it.second != null } + (if (adjust != null) 1 else 0) < 2) {
+        null
+    } else if (horizontal) {
+        Key.LEFT_RIGHT
+    } else {
+        Key.UP_DOWN
+    }
     val keys = popupKeys(select).toMutableList()
     if (contentScroll != null) keys.add(0, Key.UP_DOWN to "スクロール")
     // 項目が画面の高さに収まらない場合は、カーソルに合わせてスクロールする
@@ -242,25 +257,37 @@ fun Context.showMenu(
                 background = cursorBackground(Color.WHITE)
                 setPadding(dp(16), dp(8), dp(16), dp(8))
                 minWidth = dp(140)
-            } else setMenuBar()
-            if (action != null) setOnClickListener {
-                dialog.dismiss()
-                action()
+            } else {
+                setMenuBar()
             }
-            if (contentScroll != null) setOnKeyListener { _, keyCode, event ->
-                val direction = when (keyCode) {
-                    KeyEvent.KEYCODE_DPAD_UP -> -1
-                    KeyEvent.KEYCODE_DPAD_DOWN -> 1
-                    else -> return@setOnKeyListener false
+            if (action != null) {
+                setOnClickListener {
+                    dialog.dismiss()
+                    action()
                 }
-                if (event.action == KeyEvent.ACTION_DOWN) contentScroll.scrollByKey(keyCode, direction * dp(MAX_CONTENT_DP / 3))
-                true
+            }
+            if (contentScroll != null) {
+                setOnKeyListener { _, keyCode, event ->
+                    val direction = when (keyCode) {
+                        KeyEvent.KEYCODE_DPAD_UP -> -1
+                        KeyEvent.KEYCODE_DPAD_DOWN -> 1
+                        else -> return@setOnKeyListener false
+                    }
+                    if (event.action == KeyEvent.ACTION_DOWN) contentScroll.scrollByKey(keyCode, direction * dp(MAX_CONTENT_DP / 3))
+                    true
+                }
             }
         }
     }
     views.forEachIndexed { i, view ->
-        list.addView(view, if (horizontal) LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { setMargins(dp(12), 0, dp(12), 0) }
-        else LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(if (i == gapAfter) 12 else 3) })
+        list.addView(
+            view,
+            if (horizontal) {
+                LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { setMargins(dp(12), 0, dp(12), 0) }
+            } else {
+                LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(if (i == gapAfter) 12 else 3) }
+            }
+        )
     }
     if (loop) list.setLoop()
     dialog.show()
@@ -273,7 +300,7 @@ class SettingRow(
     val value: () -> CharSequence,
     val choices: List<String>? = null,
     val repeatSide: ((Int) -> Unit)? = null,
-    val side: ((Int) -> Unit)? = null,
+    val side: ((Int) -> Unit)? = null
 )
 
 /** [onEnter]は項目の位置（[button]は先頭、[buttonLast]の場合は末尾）を受け取り、trueで閉じる。[valueDp]は値の欄の幅。[note]は行の下に出す文。戻り値は行の表示を更新する関数 */
@@ -323,24 +350,37 @@ fun Context.showSettings(title: String, button: String?, rows: List<SettingRow>,
         update
     }
     refresh = { refreshers.forEach { it() } }
-    if (button != null) views.add(if (buttonLast) views.size else 0, label(17f).apply {
-        text = button
-        gravity = Gravity.CENTER
-        background = cursorBackground(Color.WHITE)
-        setPadding(dp(16), dp(8), dp(16), dp(8))
-    })
+    if (button != null) {
+        views.add(
+            if (buttonLast) views.size else 0,
+            label(17f).apply {
+                text = button
+                gravity = Gravity.CENTER
+                background = cursorBackground(Color.WHITE)
+                setPadding(dp(16), dp(8), dp(16), dp(8))
+            }
+        )
+    }
     // ボタンと行の間は、行どうしの間より広げる
-    val gapAfter = if (button == null) -1 else if (buttonLast) views.size - 2 else 0
+    val gapAfter = if (button == null) {
+        -1
+    } else if (buttonLast) {
+        views.size - 2
+    } else {
+        0
+    }
     views.forEachIndexed { i, view ->
         view.isFocusable = true
         view.setOnClickListener { if (onEnter(i)) dialog.dismiss() }
         list.addView(view, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(if (i == gapAfter) 12 else 3) })
     }
     note?.let {
-        list.addView(label(14f).apply {
-            text = it
-            setPadding(dp(4), dp(6), dp(4), 0)
-        })
+        list.addView(
+            label(14f).apply {
+                text = it
+                setPadding(dp(4), dp(6), dp(4), 0)
+            }
+        )
     }
     refresh()
     dialog.show()
@@ -354,7 +394,7 @@ fun Context.showInput(
     initial: String,
     // Fire TVの画面キーボードはURIの指定でも開くたびにかな入力で始まる。英字にはメニューキーで切り替える
     inputType: Int = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI,
-    onDone: (String) -> Unit,
+    onDone: (String) -> Unit
 ) {
     val edit = EditText(this).apply {
         setText(initial)
@@ -405,5 +445,4 @@ private fun Context.showText(title: CharSequence, text: String) {
 }
 
 /** [header]は日時と放送局の行 */
-fun Context.showDescription(name: String, header: String, description: String, extended: String) =
-    showText(programName(name), listOf(header, description, extended).filter { it.isNotBlank() }.joinToString("\n\n"))
+fun Context.showDescription(name: String, header: String, description: String, extended: String) = showText(programName(name), listOf(header, description, extended).filter { it.isNotBlank() }.joinToString("\n\n"))

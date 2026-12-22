@@ -13,10 +13,10 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import org.json.JSONObject
 import java.io.FileNotFoundException
 import java.io.InputStream
 import java.util.concurrent.ArrayBlockingQueue
+import org.json.JSONObject
 
 /**
  * データ放送の表示。web-bmlを使うassets/bmlのページ（ソースはbml/main.ts）を動かす
@@ -31,9 +31,13 @@ class BmlView(context: Context, zipCode: String, private val listener: Listener)
     interface Listener {
         /** nullはデータ放送の画面が出ていないことを表し、映像を全画面にする */
         fun onVideoRect(rect: VideoRect?)
+
         fun onReceiving(receiving: Boolean)
+
         fun onInput(number: Boolean, value: String)
+
         fun onError(message: String)
+
         fun onTune(networkId: Int, serviceId: Int)
 
         /** データ放送が無いか、WebViewのプロセスが終了した。このViewは使えない */
@@ -143,6 +147,7 @@ class BmlView(context: Context, zipCode: String, private val listener: Listener)
         private var filled = 0
         private var current = END
         private var position = 0
+
         @Volatile private var closed = false
 
         fun write(packet: ByteArray) {

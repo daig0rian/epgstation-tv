@@ -11,6 +11,7 @@ import android.text.Spanned
 import android.text.TextUtils
 import android.text.style.ForegroundColorSpan
 import android.text.style.ImageSpan
+import android.util.Log
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
@@ -95,7 +96,7 @@ class EpgActivity : AppCompatActivity() {
         val cursorId = cursorProgram()?.id
         columns = columns.map { c -> c.copy(programs = c.programs.drop(EpgGridView.firstEndingAfter(c.programs, now))) }
         rangeStart = floorHour(now)
-        // 列を替えると、放送が始まった番組の分を消すため番組表を描き直す
+        // 列を替えると、放送が始まった番組の開始の分を消すため番組表を描き直す
         grid.columns = columns
         grid.viewTop = clampTop(grid.viewTop)
         // カーソルは同じ番組に置く。終了した番組と、表示範囲の上端が進んで列から外れた番組は、同じ列の上端に放送中の番組に移す
@@ -134,6 +135,7 @@ class EpgActivity : AppCompatActivity() {
                     cursorTime = now
                     grid.cursorIndex = indexAt(0, now)
                     render()
+                    Log.i(TAG, "shown channels=${newColumns.size}")
                 }
                 loadLogos(newColumns)
             } catch (e: Exception) {
@@ -174,25 +176,35 @@ class EpgActivity : AppCompatActivity() {
         val single = grid.channel != null
         when (event.keyCode) {
             KeyEvent.KEYCODE_DPAD_UP -> moveByKey(event) { moveVertical(-1) }
+
             KeyEvent.KEYCODE_DPAD_DOWN -> moveByKey(event) { moveVertical(1) }
+
             KeyEvent.KEYCODE_DPAD_LEFT -> moveByKey(event) { if (single) moveDay(-1) else moveColumn(-1) }
+
             KeyEvent.KEYCODE_DPAD_RIGHT -> moveByKey(event) { if (single) moveDay(1) else moveColumn(1) }
+
             KeyEvent.KEYCODE_MEDIA_REWIND -> moveByKey(event) { if (single) moveChannel(-1) else moveView(grid.viewTop - viewSpan) }
+
             KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> moveByKey(event) { if (single) moveChannel(1) else moveView(grid.viewTop + viewSpan) }
+
             KeyEvent.KEYCODE_BACK -> if (single) showAllChannels() else return super.dispatchKeyEvent(event)
+
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> cursorProgram()?.let {
                 playKeySound(event.keyCode)
                 showDetail(it)
             }
+
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> cursorProgram()?.let { p ->
                 playKeySound(event.keyCode)
                 val r = reserveControl.byProgram[p.id]
                 if (r == null) reserveControl.reserve(p, columns[grid.cursorColumn].channelId) else reserveControl.edit(r)
             }
+
             KeyEvent.KEYCODE_MENU -> {
                 playKeySound(event.keyCode)
                 showSubmenu()
             }
+
             else -> return super.dispatchKeyEvent(event)
         }
         return true
@@ -292,14 +304,21 @@ class EpgActivity : AppCompatActivity() {
 
     /** 1局表示は列が日付で、左右キーで日を送るので、日付を移す項目を出さない */
     private fun showSubmenu() {
-        showMenu("サブメニュー", if (grid.channel != null) listOf("表示日数切換" to { showDayCounts() }) else listOf(
-            "前日" to { moveView(grid.viewTop - DAY) },
-            "翌日" to { moveView(grid.viewTop + DAY) },
-            "日付選択" to { showDates() },
-            "チャンネル別表示" to { showChannel() },
-            "表示対象" to { showContents() },
-            "表示チャンネル数" to { showChannelCounts() },
-        ))
+        showMenu(
+            "サブメニュー",
+            if (grid.channel != null) {
+                listOf("表示日数切換" to { showDayCounts() })
+            } else {
+                listOf(
+                    "前日" to { moveView(grid.viewTop - DAY) },
+                    "翌日" to { moveView(grid.viewTop + DAY) },
+                    "日付選択" to { showDates() },
+                    "チャンネル別表示" to { showChannel() },
+                    "表示対象" to { showContents() },
+                    "表示チャンネル数" to { showChannelCounts() }
+                )
+            }
+        )
     }
 
     /** カーソルの局の1局表示に替える。カーソルは同じ番組に置く */
@@ -346,14 +365,18 @@ class EpgActivity : AppCompatActivity() {
 
     private fun showContents() {
         val choices = listOf(false to "設定チャンネル", true to "すべて")
-        showMenu("表示対象", choices.map { (all, text) ->
-            text to {
-                if (all != showAll) {
-                    prefs.edit().putBoolean(KEY_ALL, all).apply()
-                    loadSchedule()
+        showMenu(
+            "表示対象",
+            choices.map { (all, text) ->
+                text to {
+                    if (all != showAll) {
+                        prefs.edit().putBoolean(KEY_ALL, all).apply()
+                        loadSchedule()
+                    }
                 }
-            }
-        }, focus = choices.indexOfFirst { it.first == showAll })
+            },
+            focus = choices.indexOfFirst { it.first == showAll }
+        )
     }
 
     private fun showChannelCounts() {
@@ -423,11 +446,14 @@ class EpgActivity : AppCompatActivity() {
         remainingText = label(HEADER_TEXT_SP)
         titleText = screenTitle()
         showTitle()
-        val head = header(LinearLayout(this).apply {
-            gravity = Gravity.BOTTOM
-            addView(titleText)
-            addView(dayTabs, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { leftMargin = dp(32) })
-        }, remainingText)
+        val head = header(
+            LinearLayout(this).apply {
+                gravity = Gravity.BOTTOM
+                addView(titleText)
+                addView(dayTabs, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { leftMargin = dp(32) })
+            },
+            remainingText
+        )
         setContentView(screen(head, content, keys))
         // タブの下端を情報欄の上の枠線に重ね、表示中の日のタブが情報欄とつながって見えるようにする。文字は元の位置に残す
         (head.layoutParams as ViewGroup.MarginLayoutParams).bottomMargin = -dp(1)
@@ -460,14 +486,18 @@ class EpgActivity : AppCompatActivity() {
     /** 1局表示では局のロゴ・番号・名前を並べる */
     private fun showTitle() {
         val column = grid.channel?.let { columns[it] }
-        titleText.text = if (column == null) "地上デジタル番組表" else SpannableStringBuilder("チャンネル別表示　").apply {
-            grid.logos[column.channelId]?.let { logo ->
-                val height = titleText.paint.fontMetricsInt.let { it.descent - it.ascent }
-                val drawable = BitmapDrawable(resources, logo).apply { setBounds(0, 0, height * logo.width / logo.height, height) }
-                append(" ", ImageSpan(drawable), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                append(" ")
+        titleText.text = if (column == null) {
+            "地上デジタル番組表"
+        } else {
+            SpannableStringBuilder("チャンネル別表示　").apply {
+                grid.logos[column.channelId]?.let { logo ->
+                    val height = titleText.paint.fontMetricsInt.let { it.descent - it.ascent }
+                    val drawable = BitmapDrawable(resources, logo).apply { setBounds(0, 0, height * logo.width / logo.height, height) }
+                    append(" ", ImageSpan(drawable), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    append(" ")
+                }
+                append("${column.number} ${column.name}")
             }
-            append("${column.number} ${column.name}")
         }
     }
 
@@ -475,8 +505,12 @@ class EpgActivity : AppCompatActivity() {
     private fun keyEntries(): KeyEntries {
         val isSingle = grid.channel != null
         return listOf(
-            Key.PLAY_PAUSE to "ワンタッチ予約", Key.REWIND to if (isSingle) "前の局" else "前の時間帯", Key.FAST_FORWARD to if (isSingle) "次の局" else "次の時間帯",
-            Key.MENU to "サブメニュー", Key.BACK to "戻る", Key.OK to "番組内容",
+            Key.PLAY_PAUSE to "ワンタッチ予約",
+            Key.REWIND to if (isSingle) "前の局" else "前の時間帯",
+            Key.FAST_FORWARD to if (isSingle) "次の局" else "次の時間帯",
+            Key.MENU to "サブメニュー",
+            Key.BACK to "戻る",
+            Key.OK to "番組内容"
         )
     }
 

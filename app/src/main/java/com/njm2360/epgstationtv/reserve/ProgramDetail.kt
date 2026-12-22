@@ -29,7 +29,7 @@ fun Activity.showProgramDetail(
     onReserve: (Int) -> Unit,
     onTimeReserve: (() -> Unit) -> Unit,
     onEdit: (Reserve) -> Unit,
-    onDismiss: () -> Unit,
+    onDismiss: () -> Unit
 ): () -> Unit {
     val body = label(17f).apply {
         text = listOf("■番組概要" to p.description, "■番組詳細内容" to p.extended)
@@ -38,6 +38,7 @@ fun Activity.showProgramDetail(
     }
     val attributes = listOfNotNull(GENRES[p.genre1], p.videoResolution.ifEmpty { null }, AUDIO_TYPES[p.audioComponentType])
     val scroll = ScrollView(this).apply { addView(body) }
+
     fun button(action: () -> Unit) = label(20f).apply {
         gravity = Gravity.CENTER
         background = cursorBackground(ROW_COLOR)
@@ -64,23 +65,33 @@ fun Activity.showProgramDetail(
         setPadding(dp(24), dp(16), dp(24), dp(16))
         addView(label(17f).apply { text = "${formatReservePeriod(p.startAt, p.endAt)}　$BROADCAST_LABEL ${column.number}　${column.name}" })
         if (attributes.isNotEmpty()) addView(label(16f, MARK_GREY).apply { text = attributes.joinToString("　") })
-        addView(label(20f).apply {
-            text = programName(p.name)
-            typeface = Typeface.DEFAULT_BOLD
-        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(10) })
+        addView(
+            label(20f).apply {
+                text = programName(p.name)
+                typeface = Typeface.DEFAULT_BOLD
+            },
+            LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(10) }
+        )
         addView(View(context).apply { setBackgroundColor(ROW_LINE_COLOR) }, LinearLayout.LayoutParams(MATCH_PARENT, dp(1)).apply { topMargin = dp(12) })
         addView(scroll, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f).apply { topMargin = dp(12) })
-        addView(buttons, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
-            gravity = Gravity.CENTER_HORIZONTAL
-            topMargin = dp(12)
-        })
+        addView(
+            buttons,
+            LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                topMargin = dp(12)
+            }
+        )
     }
     val keys = listOfNotNull(
-        Key.OK to "決定", (Key.LEFT_RIGHT to "項目選択").takeIf { p.startAt <= System.currentTimeMillis() },
-        Key.UP_DOWN to "スクロール", Key.REWIND to "前ページ", Key.FAST_FORWARD to "次ページ", Key.BACK to "戻る",
+        Key.OK to "決定",
+        (Key.LEFT_RIGHT to "項目選択").takeIf { p.startAt <= System.currentTimeMillis() },
+        Key.UP_DOWN to "スクロール",
+        Key.REWIND to "前ページ",
+        Key.FAST_FORWARD to "次ページ",
+        Key.BACK to "戻る"
     )
     dialog.window?.setWindowAnimations(R.style.ScreenWindowAnimation)
-    // 全画面のDialogに隠れたActivityのFLAG_KEEP_SCREEN_ONは効かない。視聴中にスクリーンセーバーが始まらないように引き継ぐ
+    // 全画面のDialogに隠れたActivityのFLAG_KEEP_SCREEN_ONは有効にならない。視聴中にスクリーンセーバーが始まらないように引き継ぐ
     dialog.window?.addFlags(window.attributes.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     dialog.setContentView(screen(header(screenTitle("番組内容")), panel, keyGuide(*keys.toTypedArray())))
     val refresh = {
@@ -89,6 +100,7 @@ fun Activity.showProgramDetail(
     }
     refresh()
     dialog.setOnDismissListener { onDismiss() }
+
     // 前のページの最後の1行を次のページにも出す
     fun pageHeight() = scroll.height - body.lineHeight
     val repeatThrottle = KeyRepeatThrottle()
@@ -97,13 +109,18 @@ fun Activity.showProgramDetail(
         if (!repeatThrottle.accept(event)) return@setOnKeyListener true
         when (keyCode) {
             KeyEvent.KEYCODE_DPAD_UP -> scroll.scrollByKey(keyCode, -dp(120))
+
             KeyEvent.KEYCODE_DPAD_DOWN -> scroll.scrollByKey(keyCode, dp(120))
+
             KeyEvent.KEYCODE_MEDIA_REWIND -> scroll.scrollByKey(keyCode, -pageHeight())
+
             KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> scroll.scrollByKey(keyCode, pageHeight())
+
             KeyEvent.KEYCODE_BACK -> {
                 scroll.playKeySound(keyCode)
                 return@setOnKeyListener false
             }
+
             else -> return@setOnKeyListener false
         }
         true
@@ -120,17 +137,22 @@ private fun Context.confirmReserve(p: Program, detail: Dialog, onReserve: (Int) 
     }
     val single = "この番組だけを予約する" to { reserveAndClose(0) }
     if (weeklyKeyword(p.name).isEmpty()) return showMenu("番組予約", listOf(single), message = "この番組は毎週予約できません。", horizontal = false)
-    showMenu("番組予約", listOf(
-        single,
-        "毎週予約する" to { reserveAndClose(dayBit(p.startAt)) },
-        "詳細設定へ" to { showReserveSettings("予約を登録する", 0, dayBit(p.startAt), { onTimeReserve(detail::dismiss) }) { reserveAndClose(it) } },
-    ), message = "この設定内容で番組予約しますか？", horizontal = false)
+    showMenu(
+        "番組予約",
+        listOf(
+            single,
+            "毎週予約する" to { reserveAndClose(dayBit(p.startAt)) },
+            "詳細設定へ" to { showReserveSettings("予約を登録する", 0, dayBit(p.startAt), { onTimeReserve(detail::dismiss) }) { reserveAndClose(it) } }
+        ),
+        message = "この設定内容で番組予約しますか？",
+        horizontal = false
+    )
 }
 
 /** ARIBのgenre1 */
 private val GENRES = mapOf(
     0 to "ニュース／報道", 1 to "スポーツ", 2 to "情報／ワイドショー", 3 to "ドラマ", 4 to "音楽", 5 to "バラエティ",
-    6 to "映画", 7 to "アニメ／特撮", 8 to "ドキュメンタリー／教養", 9 to "劇場／公演", 10 to "趣味／教育", 11 to "福祉",
+    6 to "映画", 7 to "アニメ／特撮", 8 to "ドキュメンタリー／教養", 9 to "劇場／公演", 10 to "趣味／教育", 11 to "福祉"
 )
 
 /** ARIBの音声のcomponent_type。二か国語放送は主音声と副音声を別々のステレオESで送ることがあり、その場合は3になる。二か国語放送は番組名の[二]で見分ける */

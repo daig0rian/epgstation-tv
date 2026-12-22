@@ -10,7 +10,7 @@ fun Context.showRecordedDescription(r: Recorded, channel: Channel?) {
         "$BROADCAST_LABEL ${channel?.let { "${it.number} ${it.name}" }.orEmpty()}",
         formatDate(r.startAt, "yyyy/M/d(E)"),
         "録画開始${formatTime(r.startAt)}",
-        "録画時間${formatLength(r)}",
+        "録画時間${formatLength(r)}"
     )
     showDescription(r.name, header.joinToString("　"), r.description, r.extended)
 }

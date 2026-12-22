@@ -47,6 +47,7 @@ class AribCaptionRenderer {
         typeface = TYPEFACE
         textLocale = Locale.JAPAN
     }
+
     // FreeTypeの縁取り（外側だけに太らせる）の代わりに、2倍の太さの線を描いてから中を塗る
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = TYPEFACE
@@ -54,8 +55,10 @@ class AribCaptionRenderer {
         style = Paint.Style.STROKE
         strokeJoin = Paint.Join.ROUND
     }
+
     // 背景と囲みは下の画素を置き換える（libaribcaptionのClearRect）
     private val replace = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC) }
+
     // DRCSは最近傍で拡大する
     private val drcsPaint = Paint()
     private val baselines = HashMap<Int, Int>()
@@ -67,8 +70,10 @@ class AribCaptionRenderer {
         val areaWidth = floor(caption.planeWidth * magnification).toInt()
         val areaHeight = floor(caption.planeHeight * magnification).toInt()
         val area = Area(
-            (FRAME_WIDTH - areaWidth) / 2, (FRAME_HEIGHT - areaHeight) / 2,
-            areaWidth.toFloat() / caption.planeWidth, areaHeight.toFloat() / caption.planeHeight,
+            (FRAME_WIDTH - areaWidth) / 2,
+            (FRAME_HEIGHT - areaHeight) / 2,
+            areaWidth.toFloat() / caption.planeWidth,
+            areaHeight.toFloat() / caption.planeHeight
         )
         val regions = caption.regions.filter { area.width(it.width, it.x) >= 3 && area.height(it.height, it.y) >= 3 }
         if (regions.isEmpty()) return null
@@ -99,10 +104,15 @@ class AribCaptionRenderer {
     /** 字幕プレーンの座標を枠の画素に変える。libaribcaptionのScaleX・ScaleWidthと同じく切り捨てる */
     private class Area(val left: Int, val top: Int, val xMagnification: Float, val yMagnification: Float) {
         fun x(v: Float) = floor(v * xMagnification).toInt()
+
         fun y(v: Float) = floor(v * yMagnification).toInt()
+
         fun x(v: Int) = x(v.toFloat())
+
         fun y(v: Int) = y(v.toFloat())
+
         fun width(w: Int, x: Int) = x(x + w) - x(x)
+
         fun height(h: Int, y: Int) = y(y + h) - y(y)
     }
 
@@ -129,6 +139,7 @@ class AribCaptionRenderer {
                 val codepoint = if (ch.puaCodepoint != 0 && !hasGlyph(ch.codepoint) && hasGlyph(ch.puaCodepoint)) ch.puaCodepoint else ch.codepoint
                 drawText(canvas, codepoint, charX, charY, charWidth, charHeight, aspectRatio, ch, strokeWidth, section)
             }
+
             // 置き換え先の文字はカラー絵文字（📱など）のことがあり、文字色で描けない。放送の字形をそのまま描く
             AribCaptionChar.Type.DRCS, AribCaptionChar.Type.DRCS_REPLACED ->
                 drcs[ch.drcsCode]?.let { drawDrcs(canvas, it, ch, strokeWidth.toInt(), Rect(charX, charY, charX + charWidth, charY + charHeight)) }
@@ -149,8 +160,16 @@ class AribCaptionRenderer {
     private fun hasGlyph(codepoint: Int) = fill.hasGlyph(String(Character.toChars(codepoint)))
 
     private fun drawText(
-        canvas: Canvas, codepoint: Int, x: Int, y: Int, width: Int, height: Int, aspectRatio: Float,
-        ch: AribCaptionChar, strokeWidth: Float, section: Rect,
+        canvas: Canvas,
+        codepoint: Int,
+        x: Int,
+        y: Int,
+        width: Int,
+        height: Int,
+        aspectRatio: Float,
+        ch: AribCaptionChar,
+        strokeWidth: Float,
+        section: Rect
     ) {
         if (isSpace(codepoint)) return
         // MSZ（縦横比1:2）で半角の文字は、字形が半角なので横に縮めない
@@ -211,8 +230,7 @@ class AribCaptionRenderer {
         return Bitmap.createBitmap(pixels, drcs.width, drcs.height, Bitmap.Config.ARGB_8888)
     }
 
-    private fun isSpace(c: Int) =
-        c == 0x09 || c == 0x20 || c == 0xA0 || c == 0x1680 || c == 0x3000 || c == 0x202F || c == 0x205F || c in 0x2000..0x200A
+    private fun isSpace(c: Int) = c == 0x09 || c == 0x20 || c == 0xA0 || c == 0x1680 || c == 0x3000 || c == 0x202F || c == 0x205F || c in 0x2000..0x200A
 
     private fun isHalfwidth(c: Int) = c in 1..0xFF || c in 0xFF61..0xFF9F || c in 0xFFE8..0xFFEE
 

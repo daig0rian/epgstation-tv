@@ -29,7 +29,7 @@ class PagedList<R : PagedRow, V : PagedRowViews>(
     buildRow: () -> V,
     drawFocus: (List<V>, FloatArray) -> Unit,
     private val bindRow: (V, R) -> Unit,
-    header: View? = null,
+    header: View? = null
 ) {
     var rows = emptyList<R>()
         private set
@@ -102,8 +102,7 @@ class PagedList<R : PagedRow, V : PagedRowViews>(
     }
 }
 
-private fun formatPage(cursor: Int, count: Int, pageSize: Int) =
-    "ページ %03d/%03d".format(cursor / pageSize + 1, ((count + pageSize - 1) / pageSize).coerceAtLeast(1))
+private fun formatPage(cursor: Int, count: Int, pageSize: Int) = "ページ %03d/%03d".format(cursor / pageSize + 1, ((count + pageSize - 1) / pageSize).coerceAtLeast(1))
 
 /** 一覧の行の代わりに出す文 */
 private fun TextView.showMessage(message: String) {

@@ -50,8 +50,7 @@ class StateMarkView(context: Context, private val levels: Int) : View(context) {
         invalidate()
     }
 
-    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) =
-        setMeasuredDimension((triangleW + pitch * (levels - 1)).toInt() + context.dp(20), context.dp(28))
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) = setMeasuredDimension((triangleW + pitch * (levels - 1)).toInt() + context.dp(20), context.dp(28))
 
     override fun onDraw(canvas: Canvas) {
         // 早戻しは早送りの左右を反転する
@@ -70,11 +69,13 @@ class StateMarkView(context: Context, private val levels: Int) : View(context) {
                     canvas.restore()
                 }
             }
+
             paused -> {
                 val bar = triangleW / 3
                 canvas.drawRect(-bar * 1.5f, 0f, -bar / 2, triangleH, fill)
                 canvas.drawRect(bar / 2, 0f, bar * 1.5f, triangleH, fill)
             }
+
             else -> {
                 canvas.translate(-triangleW / 2, 0f)
                 canvas.drawPath(triangle, fill)

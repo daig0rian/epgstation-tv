@@ -37,12 +37,10 @@ fun formatTime(ms: Long): String = SimpleDateFormat("H:mm", Locale.JAPAN).format
 fun formatPeriod(startAt: Long, endAt: Long) = "${formatDate(startAt)} ${formatTime(startAt)}～${formatTime(endAt)}"
 
 /** 予約の文の日時。「12月21日(月) 8:00～8:15」 */
-fun formatReservePeriod(startAt: Long, endAt: Long) =
-    "${formatDate(startAt, "M月d日(E)")} ${formatTime(startAt)}～${formatTime(endAt)}"
+fun formatReservePeriod(startAt: Long, endAt: Long) = "${formatDate(startAt, "M月d日(E)")} ${formatTime(startAt)}～${formatTime(endAt)}"
 
 /** 日付と時間帯の2行 */
-fun formatPeriodLines(startAt: Long, endAt: Long): CharSequence =
-    TextUtils.concat(formatDateColored(startAt, "M月d日(E)"), "\n${formatTime(startAt)}～${formatTime(endAt)}")
+fun formatPeriodLines(startAt: Long, endAt: Long): CharSequence = TextUtils.concat(formatDateColored(startAt, "M月d日(E)"), "\n${formatTime(startAt)}～${formatTime(endAt)}")
 
 /** h:mm */
 fun formatHourMinute(minutes: Long) = "%d:%02d".format(minutes / 60, minutes % 60)

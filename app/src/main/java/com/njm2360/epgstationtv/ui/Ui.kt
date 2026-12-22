@@ -15,10 +15,10 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.SoundEffectConstants
 import android.view.View
-import android.view.animation.AccelerateInterpolator
-import android.view.animation.DecelerateInterpolator
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.view.animation.AccelerateInterpolator
+import android.view.animation.DecelerateInterpolator
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextClock
@@ -43,6 +43,7 @@ const val ICON_COLOR = 0xFF33373B.toInt()
 const val OVERLAY_TEXT_COLOR = 0xFFE6E6E6.toInt()
 
 // アニメーションの長さ（ms）。res/values/integers.xmlと同じ値にする。キー入力と状態はすぐ変え、描画だけを動かす
+
 /** カーソルの移動と表示内容の入れ替え */
 const val MOVE_MS = 120L
 
@@ -156,20 +157,26 @@ class KeyRepeatThrottle {
     private companion object {
         const val KEY_REPEAT_MS = 150
         val REPEATABLE = setOf(
-            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
-            KeyEvent.KEYCODE_MEDIA_REWIND, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD,
+            KeyEvent.KEYCODE_DPAD_UP,
+            KeyEvent.KEYCODE_DPAD_DOWN,
+            KeyEvent.KEYCODE_DPAD_LEFT,
+            KeyEvent.KEYCODE_DPAD_RIGHT,
+            KeyEvent.KEYCODE_MEDIA_REWIND,
+            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD
         )
     }
 }
 
 /** 操作音を鳴らす。Androidが自動で鳴らすのは、標準のフォーカス移動とsetOnClickListenerの決定だけなので、それ以外でキーを処理した場合に呼ぶ */
-fun View.playKeySound(keyCode: Int) = playSoundEffect(when (keyCode) {
-    KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_MEDIA_REWIND -> SoundEffectConstants.NAVIGATION_UP
-    KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> SoundEffectConstants.NAVIGATION_DOWN
-    KeyEvent.KEYCODE_DPAD_LEFT -> SoundEffectConstants.NAVIGATION_LEFT
-    KeyEvent.KEYCODE_DPAD_RIGHT -> SoundEffectConstants.NAVIGATION_RIGHT
-    else -> SoundEffectConstants.CLICK
-})
+fun View.playKeySound(keyCode: Int) = playSoundEffect(
+    when (keyCode) {
+        KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_MEDIA_REWIND -> SoundEffectConstants.NAVIGATION_UP
+        KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> SoundEffectConstants.NAVIGATION_DOWN
+        KeyEvent.KEYCODE_DPAD_LEFT -> SoundEffectConstants.NAVIGATION_LEFT
+        KeyEvent.KEYCODE_DPAD_RIGHT -> SoundEffectConstants.NAVIGATION_RIGHT
+        else -> SoundEffectConstants.CLICK
+    }
+)
 
 fun Activity.playKeySound(keyCode: Int) = window.decorView.playKeySound(keyCode)
 
@@ -179,7 +186,7 @@ fun ScrollView.scrollByKey(keyCode: Int, dy: Int) {
     smoothScrollBy(0, dy)
 }
 
-/** 上下キーでのスクロールとフォーカス移動で操作音を鳴らす。標準のScrollViewは、内容が高さに収まらない場合にフォーカスを自分で動かすので音が鳴らない */
+/** 上下キーでのスクロールとフォーカス移動で操作音を鳴らす。標準のScrollViewは、内容が高さに収まらない場合にScrollView自体がフォーカスを動かすので音が鳴らない */
 class SoundScrollView(context: Context) : ScrollView(context) {
     override fun arrowScroll(direction: Int) = super.arrowScroll(direction).also { moved ->
         if (moved) playSoundEffect(SoundEffectConstants.getContantForFocusDirection(direction))
@@ -237,13 +244,15 @@ fun Context.header(title: View, status: View? = null) = LinearLayout(this).apply
     gravity = Gravity.BOTTOM
     addView(title, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
     status?.let { addView(it, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { setMargins(dp(24), 0, dp(40), 0) }) }
-    addView(TextClock(this@header).apply {
-        format12Hour = "H:mm"
-        format24Hour = "H:mm"
-        textSize = HEADER_TEXT_SP
-        setTextColor(TEXT_COLOR)
-        includeFontPadding = false
-    })
+    addView(
+        TextClock(this@header).apply {
+            format12Hour = "H:mm"
+            format24Hour = "H:mm"
+            textSize = HEADER_TEXT_SP
+            setTextColor(TEXT_COLOR)
+            includeFontPadding = false
+        }
+    )
 }
 
 /** [header]のstatusにHDD残量を出す。nullの場合は消す。10時間未満は赤 */
@@ -266,11 +275,10 @@ fun Context.cursorBackground(normal: Int = Color.TRANSPARENT): Drawable = StateL
 }
 
 /** ポップアップとまとめ番組の枠の背景 */
-fun Context.frameBackground(radiusDp: Int, strokeDp: Int) =
-    GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xFFF7F8F9.toInt(), 0xFFD8DBDE.toInt())).apply {
-        cornerRadius = dp(radiusDp).toFloat()
-        setStroke(dp(strokeDp), 0xFF5F6368.toInt())
-    }
+fun Context.frameBackground(radiusDp: Int, strokeDp: Int) = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xFFF7F8F9.toInt(), 0xFFD8DBDE.toInt())).apply {
+    cornerRadius = dp(radiusDp).toFloat()
+    setStroke(dp(strokeDp), 0xFF5F6368.toInt())
+}
 
 /** 決定で選ぶ項目。[enabled]がfalseの場合は灰色にしてカーソルを置かない */
 fun TextView.setSelectable(enabled: Boolean) {

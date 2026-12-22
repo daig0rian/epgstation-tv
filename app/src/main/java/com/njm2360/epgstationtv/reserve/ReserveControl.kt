@@ -9,7 +9,7 @@ class ReserveControl(
     private val activity: AppCompatActivity,
     private val worker: Worker,
     private val onChange: () -> Unit = {},
-    private val onLoad: () -> Unit = {},
+    private val onLoad: () -> Unit = {}
 ) {
     var reserves = emptyList<Reserve>()
         private set
@@ -36,7 +36,7 @@ class ReserveControl(
     fun markColor(r: Reserve): Int {
         val isAuto = ReserveType.of(r, rules[r.ruleId]) == ReserveType.AUTO
         return when {
-            r.isSkip || isAuto && r.isConflict -> MARK_GREY
+            r.isSkip || (isAuto && r.isConflict) -> MARK_GREY
             isAuto -> MARK_GREEN
             else -> MARK_RED
         }
@@ -93,7 +93,7 @@ class ReserveControl(
             onReserve = { week -> reserve(p, column.channelId, week) },
             onTimeReserve = { done -> activity.showTimeReserve(TimeSlot(column.channelId, p.startAt, p.endAt, 0), null, null, worker, ::register, done) },
             onEdit = ::edit,
-            onDismiss = { refreshDetail = null },
+            onDismiss = { refreshDetail = null }
         )
     }
 }

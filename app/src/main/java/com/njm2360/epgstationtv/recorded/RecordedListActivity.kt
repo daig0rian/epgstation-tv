@@ -7,6 +7,7 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.SystemClock
 import android.text.TextUtils
+import android.util.Log
 import android.util.LruCache
 import android.view.Gravity
 import android.view.KeyEvent
@@ -48,7 +49,7 @@ class RecordedListActivity : AppCompatActivity() {
         val expanded: View,
         val expandedDate: TextView,
         val expandedName: TextView,
-        val detail: TextView,
+        val detail: TextView
     ) : PagedRowViews {
         /** [t]は0（通常の行）～1（カーソルの行）。行を[height]に広げながら、[marks]を2行目へ下ろす。[compact]と[expanded]の文字が重なって見えないように、[compact]を消し終えてから[expanded]を出す */
         fun drawFocus(t: Float, height: Int) {
@@ -81,6 +82,7 @@ class RecordedListActivity : AppCompatActivity() {
     /** 名前と、古い順の録画からタブに並べる番組を選ぶ関数 */
     private val tabs: List<Pair<String, (List<Recorded>) -> List<Recorded>>> by lazy {
         fun only(match: (Recorded) -> Boolean) = { list: List<Recorded> -> list.filter(match) }
+
         // ARIBのgenre1
         fun genre(value: Int) = only { it.genre1 == value }
         listOf(
@@ -93,7 +95,7 @@ class RecordedListActivity : AppCompatActivity() {
             "映画" to genre(6),
             "スポーツ" to genre(1),
             "ドキュメンタリー" to genre(8),
-            "ニュース" to genre(0),
+            "ニュース" to genre(0)
         )
     }
 
@@ -178,6 +180,7 @@ class RecordedListActivity : AppCompatActivity() {
                     partial = findPartial(newRecorded)
                     // 画面を開いて最初の読み込みでは、最後に再生した番組の行（まとめ番組ではまとめの行）にカーソルを置く
                     rebuild(cursorId = store.lastPlayed().takeIf { main.rows.isEmpty() })
+                    Log.i(TAG, "shown recorded=${newRecorded.size}")
                 }
             } catch (e: Exception) {
                 worker.logError("load", e)
@@ -219,10 +222,15 @@ class RecordedListActivity : AppCompatActivity() {
         // ポップアップの操作中と、ほかの画面へ移った後は出さない。次の読み込みで出す
         if (!hasWindowFocus()) return
         store.saveSeriesEndNotified(rule.id, last.id)
-        showMenu("シリーズ終了", listOf(
-            "予約を取り消す" to { update("予約を取り消せません") { Api.disableRule(rule.id) } },
-            "あとで" to { load() },
-        ), message = "「${rule.keyword}」の最終回を録画しました。\n${ReserveType.of(rule).phrase}を取り消しますか？", focus = 1)
+        showMenu(
+            "シリーズ終了",
+            listOf(
+                "予約を取り消す" to { update("予約を取り消せません") { Api.disableRule(rule.id) } },
+                "あとで" to { load() }
+            ),
+            message = "「${rule.keyword}」の最終回を録画しました。\n${ReserveType.of(rule).phrase}を取り消しますか？",
+            focus = 1
+        )
     }
 
     /** [cursorId]の番組を含む行がある場合は、[mainCursorKey]より優先してカーソルを置く。まとめ番組の枠の番組が無くなった場合は枠を閉じる */
@@ -245,14 +253,16 @@ class RecordedListActivity : AppCompatActivity() {
         main.setRows(rows, rows.firstOrNull { row -> row.programs.any { it.id == cursorId } }?.key ?: mainCursorKey)
         groupRuleId?.let { ruleId ->
             val rows = groupRows(ruleId)
-            if (rows.isEmpty()) groupRuleId = null
-            else group.setRows(rows, rows.firstOrNull { it.shown.id == cursorId }?.key ?: group.current?.key)
+            if (rows.isEmpty()) {
+                groupRuleId = null
+            } else {
+                group.setRows(rows, rows.firstOrNull { it.shown.id == cursorId }?.key ?: group.current?.key)
+            }
         }
         render()
     }
 
-    private fun groupRows(ruleId: Int) =
-        tabPrograms.filter { it.ruleId == ruleId }.map { Row(listOf(it), false) }
+    private fun groupRows(ruleId: Int) = tabPrograms.filter { it.ruleId == ruleId }.map { Row(listOf(it), false) }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event)
@@ -263,7 +273,9 @@ class RecordedListActivity : AppCompatActivity() {
         if (pane.handleKey(event, ::onCursorMoved)) return true
         when (event.keyCode) {
             KeyEvent.KEYCODE_DPAD_LEFT -> if (pane === main && tab > 0) selectTab(tab - 1) else return true
+
             KeyEvent.KEYCODE_DPAD_RIGHT -> if (pane === main && tab < tabs.size - 1) selectTab(tab + 1) else return true
+
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
                 val row = pane.current ?: return true
                 when {
@@ -273,11 +285,14 @@ class RecordedListActivity : AppCompatActivity() {
                     else -> openGroup(row)
                 }
             }
+
             KeyEvent.KEYCODE_MENU -> if (pane.current != null) showSubmenu() else return true
+
             KeyEvent.KEYCODE_BACK -> {
                 playKeySound(event.keyCode)
                 return super.dispatchKeyEvent(event)
             }
+
             else -> return super.dispatchKeyEvent(event)
         }
         playKeySound(event.keyCode)
@@ -342,22 +357,30 @@ class RecordedListActivity : AppCompatActivity() {
             selecting -> recorded.filter { it.id in selected }
             else -> row.programs.filter { it.isDeletable }
         }
+
         fun (() -> Unit).enabledIf(enabled: Boolean) = if (enabled) this else null
-        showMenu("サブメニュー", listOf(
-            "先頭から再生" to { play(r, fromStart = true) }.enabledIf(single),
-            "番組消去" to { confirmDelete(deleteTargets, isPartial = !selecting && deleteTargets.size < row.programs.size) }.enabledIf(deleteTargets.isNotEmpty()),
-            "番組内容" to { showRecordedDescription(r, channels[r.channelId]) }.enabledIf(single),
-            (if (r.isProtected) "プロテクト解除" else "プロテクト設定") to { setProtected(r, !r.isProtected) }.enabledIf(single),
-            (if (grouped) "全番組表示へ" else "まとめ表示へ") to {
-                grouped = !grouped
-                // カーソルの番組（まとめ番組では最後に録画した番組）を含む行に置く
-                rebuild(cursorId = r.id)
-            }.enabledIf(!selecting && groupRuleId == null && tabs[tab].first != LATEST_TAB),
-            if (selecting) "選択を取り消す" to {
-                selected.clear()
-                render()
-            } else "複数選択" to { toggleSelection(row) }.enabledIf(row.selectableIds.isNotEmpty()),
-        ))
+        showMenu(
+            "サブメニュー",
+            listOf(
+                "先頭から再生" to { play(r, fromStart = true) }.enabledIf(single),
+                "番組消去" to { confirmDelete(deleteTargets, isPartial = !selecting && deleteTargets.size < row.programs.size) }.enabledIf(deleteTargets.isNotEmpty()),
+                "番組内容" to { showRecordedDescription(r, channels[r.channelId]) }.enabledIf(single),
+                (if (r.isProtected) "プロテクト解除" else "プロテクト設定") to { setProtected(r, !r.isProtected) }.enabledIf(single),
+                (if (grouped) "全番組表示へ" else "まとめ表示へ") to {
+                    grouped = !grouped
+                    // カーソルの番組（まとめ番組では最後に録画した番組）を含む行に置く
+                    rebuild(cursorId = r.id)
+                }.enabledIf(!selecting && groupRuleId == null && tabs[tab].first != LATEST_TAB),
+                if (selecting) {
+                    "選択を取り消す" to {
+                        selected.clear()
+                        render()
+                    }
+                } else {
+                    "複数選択" to { toggleSelection(row) }.enabledIf(row.selectableIds.isNotEmpty())
+                }
+            )
+        )
     }
 
     /** 複数の場合は番組の欄を出さない。[isPartial]はまとめ番組に消去しない番組があるか */
@@ -366,17 +389,20 @@ class RecordedListActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(14), dp(20), dp(4))
         }
-        fun add(view: TextView, topDp: Int) =
-            content.addView(view, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(topDp) })
+
+        fun add(view: TextView, topDp: Int) = content.addView(view, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(topDp) })
         val r = programs.singleOrNull()
         if (r != null) {
             add(label(16f).apply { text = TextUtils.concat(formatDateColored(r.startAt), " ${formatTime(r.startAt)}  ${channelText(r)}") }, 0)
-            add(label(20f).apply {
-                text = programName(r.name)
-                typeface = Typeface.DEFAULT_BOLD
-                maxLines = 2
-                ellipsize = TextUtils.TruncateAt.END
-            }, 6)
+            add(
+                label(20f).apply {
+                    text = programName(r.name)
+                    typeface = Typeface.DEFAULT_BOLD
+                    maxLines = 2
+                    ellipsize = TextUtils.TruncateAt.END
+                },
+                6
+            )
         }
         add(label(17f).apply { text = if (r == null) "${programs.size}個の番組を消去しますか？" else "消去してもよろしいですか？" }, if (r == null) 0 else 18)
         if (isPartial) add(label(16f, BAND_COLOR).apply { text = "プロテクト中と録画中の番組は消去しません" }, 6)
@@ -406,11 +432,14 @@ class RecordedListActivity : AppCompatActivity() {
         remainingText = label(HEADER_TEXT_SP)
         tabBar = LinearLayout(this).apply { gravity = Gravity.BOTTOM }
         tabs.forEach { (name, _) ->
-            tabBar.addView(label(16f).apply {
-                this.text = name
-                gravity = Gravity.CENTER
-                maxLines = 1
-            }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { rightMargin = dp(3) })
+            tabBar.addView(
+                label(16f).apply {
+                    this.text = name
+                    gravity = Gravity.CENTER
+                    maxLines = 1
+                },
+                LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { rightMargin = dp(3) }
+            )
         }
         main = buildList(inGroup = false)
         group = buildList(inGroup = true)
@@ -452,10 +481,9 @@ class RecordedListActivity : AppCompatActivity() {
         }
     }
 
-    private fun buildList(inGroup: Boolean) =
-        PagedList(this, PAGE_SIZE, "録画がありません", ::buildRow, ::drawFocus, { views: RowViews, row: Row -> bindRow(views, row, inGroup) })
+    private fun buildList(inGroup: Boolean) = PagedList(this, PAGE_SIZE, "録画がありません", ::buildRow, ::drawFocus, { views: RowViews, row: Row -> bindRow(views, row, inGroup) })
 
-    /** 行の高さは上から積み上げた度合いを丸めて決める。度合いの合計は1なので、一覧全体の高さは動く途中も変わらない */
+    /** 行の高さは、カーソルの度合いを先頭の行から足した値を丸めて決める。度合いの合計は1なので、カーソルが動く途中も一覧全体の高さは変わらない */
     private fun drawFocus(rowViews: List<RowViews>, values: FloatArray) {
         val base = dp(ROW_HEIGHT_DP)
         var total = 0f
@@ -480,6 +508,7 @@ class RecordedListActivity : AppCompatActivity() {
             addView(image)
             addView(noImage, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER))
         }
+
         fun nameLabel() = label(17f).apply {
             gravity = Gravity.CENTER_VERTICAL
             maxLines = 1
@@ -504,11 +533,14 @@ class RecordedListActivity : AppCompatActivity() {
         val detail = nameLabel()
         val expanded = LinearLayout(this).apply {
             addView(expandedDate, LinearLayout.LayoutParams(dp(MARKS_WIDTH_DP), dp(ROW_HEIGHT_DP)))
-            addView(LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-                addView(expandedName, LinearLayout.LayoutParams(MATCH_PARENT, dp(ROW_HEIGHT_DP)))
-                addView(detail, LinearLayout.LayoutParams(MATCH_PARENT, dp(ROW_HEIGHT_DP)))
-            }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { setMargins(dp(10), 0, dp(10), 0) })
+            addView(
+                LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    addView(expandedName, LinearLayout.LayoutParams(MATCH_PARENT, dp(ROW_HEIGHT_DP)))
+                    addView(detail, LinearLayout.LayoutParams(MATCH_PARENT, dp(ROW_HEIGHT_DP)))
+                },
+                LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { setMargins(dp(10), 0, dp(10), 0) }
+            )
         }
         // 中の文字は重ならない。まとめて別のバッファに描かずに、文字ごとに透明度を掛けて描かせる
         listOf(compact, expanded).forEach { it.forceHasOverlappingRendering(false) }
@@ -536,10 +568,13 @@ class RecordedListActivity : AppCompatActivity() {
             val selected = i == tab
             view.text = if (selected) "‹ ${tabs[i].first} ›" else tabs[i].first
             view.textSize = if (selected) 21f else 15f
-            view.background = if (selected) rounded(Color.WHITE, 6, ROW_LINE_COLOR)
-            else GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xFFEEEFF1.toInt(), 0xFFC4C8CC.toInt())).apply {
-                cornerRadius = dp(4).toFloat()
-                setStroke(dp(1), ROW_LINE_COLOR)
+            view.background = if (selected) {
+                rounded(Color.WHITE, 6, ROW_LINE_COLOR)
+            } else {
+                GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xFFEEEFF1.toInt(), 0xFFC4C8CC.toInt())).apply {
+                    cornerRadius = dp(4).toFloat()
+                    setStroke(dp(1), ROW_LINE_COLOR)
+                }
             }
             // 最長の「ドキュメンタリー」を選んでもタブが画面幅に収まる余白
             view.setPadding(dp(if (selected) 10 else 5), dp(if (selected) 9 else 5), dp(if (selected) 10 else 5), dp(if (selected) 9 else 5))
@@ -586,7 +621,7 @@ class RecordedListActivity : AppCompatActivity() {
                 setPadding(0, dp(2), 0, 0)
             }.takeIf { isRecording },
             textMark?.let { (text, color) -> textMark(text, color, isSheets = row.isGroup) },
-            PadlockView(this).takeIf { isLocked },
+            PadlockView(this).takeIf { isLocked }
         )
         MARK_SLOTS_DP.zip(slots) { widthDp, view ->
             views.marks.addView(view ?: View(this), LinearLayout.LayoutParams(dp(widthDp), dp(MARK_HEIGHT_DP)).apply { rightMargin = dp(MARK_GAP_DP) })

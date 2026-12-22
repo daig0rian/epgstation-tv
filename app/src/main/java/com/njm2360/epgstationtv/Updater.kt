@@ -59,13 +59,11 @@ object Updater {
     }
 
     // リリースノートは「- 」の箇条書きで書く。それ以外の行（自動生成のFull Changelogなど）は出さない
-    private fun notes(body: String) =
-        body.lines().filter { it.startsWith("- ") }.joinToString("\n") { "・" + it.removePrefix("- ").trim() }
+    private fun notes(body: String) = body.lines().filter { it.startsWith("- ") }.joinToString("\n") { "・" + it.removePrefix("- ").trim() }
 
     private val VERSION_ORDER = compareBy<List<Int>>({ it[0] }, { it[1] }, { it[2] })
 
-    private fun versionParts(version: String) =
-        Regex("""(\d+)\.(\d+)\.(\d+)""").matchEntire(version)?.groupValues?.drop(1)?.map { it.toInt() }
+    private fun versionParts(version: String) = Regex("""(\d+)\.(\d+)\.(\d+)""").matchEntire(version)?.groupValues?.drop(1)?.map { it.toInt() }
 
     /** APKをセッションに書き込んで確定する。結果は[onStatus]にPackageInstallerのSTATUS_*とメッセージで届く。成功した場合は、結果が届く前にシステムがプロセスを終了する */
     fun install(activity: Context, release: Release, onStatus: (Int, String?) -> Unit) {

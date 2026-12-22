@@ -22,14 +22,22 @@ import java.security.MessageDigest
 import kotlin.math.floor
 
 // ARIB STD-B24字幕（8単位符号、地上デジタルのフルセグ = プロファイルA、日本語）のデコーダー。
-// libaribcaptionのdecoder_impl.cppを写したもので、AribCaption.textはffmpegのlibaribcaption字幕デコーダーの出力と一致させる。
+// libaribcaptionのdecoder_impl.cppを移植したもので、AribCaption.textはffmpegのlibaribcaption字幕デコーダーの出力と一致させる。
 // libaribcaptionの既定（MSZの英数字・記号を半角に置き換える、DRCSを既知の字形のUnicode文字に置き換える）に合わせる。
 // モザイク、内蔵音（PRA）、UTF-8符号化、ラテン文字（ABNT）、ワンセグ（プロファイルC）は扱わない。
 // DRCSと字幕管理の状態はPESをまたいで保持する。シークの後はreset()を呼ぶ。
 class AribCaptionDecoder {
     private enum class GSet(val bytes: Int) {
-        KANJI(2), ALPHANUMERIC(1), HIRAGANA(1), KATAKANA(1), MOSAIC(1),
-        JISX0201_KATAKANA(1), ADDITIONAL_SYMBOLS(2), DRCS0(2), DRCS1_15(1), MACRO(1)
+        KANJI(2),
+        ALPHANUMERIC(1),
+        HIRAGANA(1),
+        KATAKANA(1),
+        MOSAIC(1),
+        JISX0201_KATAKANA(1),
+        ADDITIONAL_SYMBOLS(2),
+        DRCS0(2),
+        DRCS1_15(1),
+        MACRO(1)
     }
 
     // 図形集合と、DRCSの場合のDRCS番号（0〜15）の組
@@ -49,6 +57,7 @@ class AribCaptionDecoder {
     private var displayX = 0
     private var displayY = 0
     private var posInited = false
+
     // 動作位置はsectionの左下+1dot（次の行の上端）を指す
     private var posX = 0
     private var posY = 0
@@ -127,7 +136,7 @@ class AribCaptionDecoder {
             planeHeight = planeHeight,
             text = text.toString(),
             regions = regions,
-            drcs = usedDrcs,
+            drcs = usedDrcs
         )
     }
 
@@ -152,22 +161,32 @@ class AribCaptionDecoder {
     }
 
     private fun setFormat(width: Int, height: Int, h: Int, v: Int) {
-        planeWidth = width; displayWidth = width
-        planeHeight = height; displayHeight = height
-        charWidth = 36; charHeight = 36
-        hSpacing = h; vSpacing = v
+        planeWidth = width
+        displayWidth = width
+        planeHeight = height
+        displayHeight = height
+        charWidth = 36
+        charHeight = 36
+        hSpacing = h
+        vSpacing = v
     }
 
     private fun resetInternalState() {
         resetGraphicSets()
         resetWritingFormat()
-        displayX = 0; displayY = 0
+        displayX = 0
+        displayY = 0
         posInited = false
-        posX = 0; posY = 0
+        posX = 0
+        posY = 0
         pendingWrap = false
-        hScale = 1f; vScale = 1f
-        underline = false; bold = false; italic = false
-        stroke = false; strokeColor = 0
+        hScale = 1f
+        vScale = 1f
+        underline = false
+        bold = false
+        italic = false
+        stroke = false
+        strokeColor = 0
         enclosure = 0
         flashing = false
         palette = 0
@@ -181,7 +200,7 @@ class AribCaptionDecoder {
         var o = start
         val tmd = u(d, o) shr 6
         o += 1
-        if (tmd == 2) o += 5  // OTM
+        if (tmd == 2) o += 5 // OTM
         val numLanguages = u(d, o)
         o += 1
         if (numLanguages == 0 || numLanguages > 2) return false
@@ -191,7 +210,7 @@ class AribCaptionDecoder {
             val dmf = u(d, o) and 0x0F
             o += 1
             if (dmf == 0b1100 || dmf == 0b1101 || dmf == 0b1110) o += 1
-            o += 3  // ISO_639_language_code
+            o += 3 // ISO_639_language_code
             val format = u(d, o) shr 4
             o += 1
             if (languageTag == 0) {
@@ -214,7 +233,7 @@ class AribCaptionDecoder {
         var o = start
         val tmd = u(d, o) shr 6
         o += 1
-        if (tmd == 1 || tmd == 2) o += 5  // STM
+        if (tmd == 1 || tmd == 2) o += 5 // STM
         if (o + 4 > end) return false
         val loopLength = (u(d, o) shl 16) or (u(d, o + 1) shl 8) or u(d, o + 2)
         o += 3
@@ -283,7 +302,10 @@ class AribCaptionDecoder {
                     o += 3
                     var depthBits = 0
                     var k = depth - 1
-                    while (k != 0) { depthBits++; k = k shr 1 }
+                    while (k != 0) {
+                        depthBits++
+                        k = k shr 1
+                    }
                     val bitmapSize = (width * height * depthBits + 7) / 8
                     if (o + bitmapSize > end) return false
                     val drcs = AribDrcs(width, height, depth, depthBits, d.copyOfRange(o, o + bitmapSize))
@@ -327,8 +349,11 @@ class AribCaptionDecoder {
                 for (x in 0 until 16) {
                     val pixel = ((px[2 * y + (x shr 3)].toInt() and 0xFF) shr (7 - (x and 7))) and 1
                     val pos = i shr 1
-                    if (i and 1 == 0) buffer[pos] = ((pixel * 15) shl 4).toByte()
-                    else buffer[pos] = (buffer[pos].toInt() or (pixel * 15)).toByte()
+                    if (i and 1 == 0) {
+                        buffer[pos] = ((pixel * 15) shl 4).toByte()
+                    } else {
+                        buffer[pos] = (buffer[pos].toInt() or (pixel * 15)).toByte()
+                    }
                     buffer[9 + pos] = buffer[pos]
                     i++
                 }
@@ -357,8 +382,11 @@ class AribCaptionDecoder {
                 }
                 if (!skip) {
                     val pos = j shr 1
-                    if (j and 1 == 0) buffer[pos] = (twoPixels shl 4).toByte()
-                    else buffer[pos] = (buffer[pos].toInt() or twoPixels).toByte()
+                    if (j and 1 == 0) {
+                        buffer[pos] = (twoPixels shl 4).toByte()
+                    } else {
+                        buffer[pos] = (buffer[pos].toInt() or twoPixels).toByte()
+                    }
                 }
                 j++
             }
@@ -367,48 +395,65 @@ class AribCaptionDecoder {
         return null
     }
 
-    private fun md5(data: ByteArray, length: Int): String =
-        MessageDigest.getInstance("MD5").apply { update(data, 0, length) }.digest().joinToString("") { "%02x".format(it) }
+    private fun md5(data: ByteArray, length: Int): String = MessageDigest.getInstance("MD5").apply { update(data, 0, length) }.digest().joinToString("") { "%02x".format(it) }
 
     // 戻り値は処理したバイト数。解析できない場合は-1
     private fun handleC0(d: ByteArray, o: Int, end: Int): Int {
         val remain = end - o
         when (u(d, o)) {
-            0x08 -> moveRelative(-1, 0)  // APB
-            0x09 -> moveRelative(1, 0)  // APF
-            0x0A -> moveRelative(0, 1)  // APD
-            0x0B -> moveRelative(0, -1)  // APU
-            0x0C -> {  // CS
+            0x08 -> moveRelative(-1, 0)
+
+            // APB
+            0x09 -> moveRelative(1, 0)
+
+            // APF
+            0x0A -> moveRelative(0, 1)
+
+            // APD
+            0x0B -> moveRelative(0, -1)
+
+            // APU
+            0x0C -> { // CS
                 resetInternalState()
                 clearScreen = true
             }
-            0x0D -> {  // APR
+
+            0x0D -> { // APR
                 text.append('\n')
                 moveToNewline()
             }
-            0x0E -> gl = 1  // LS1
-            0x0F -> gl = 0  // LS0
-            0x16 -> {  // PAPF
+
+            0x0E -> gl = 1
+
+            // LS1
+            0x0F -> gl = 0
+
+            // LS0
+            0x16 -> { // PAPF
                 if (remain < 2) return -1
                 moveRelative(u(d, o + 1) and 0x3F, 0)
                 return 2
             }
-            0x19, 0x1D -> {  // SS2, SS3
+
+            0x19, 0x1D -> { // SS2, SS3
                 if (remain < 2) return -1
                 val n = handleGlGr(d, o + 1, end, gx[if (u(d, o) == 0x19) 2 else 3]!!)
                 return if (n < 0) -1 else 1 + n
             }
-            0x1B -> {  // ESC
+
+            0x1B -> { // ESC
                 if (remain < 2) return -1
                 val n = handleEsc(d, o + 1, end)
                 return if (n < 0) -1 else 1 + n
             }
-            0x1C -> {  // APS
+
+            0x1C -> { // APS
                 if (remain < 3) return -1
                 setAbsolutePos(u(d, o + 2) and 0x3F, u(d, o + 1) and 0x3F)
                 return 3
             }
-            0x20 -> {  // SP
+
+            0x20 -> { // SP
                 pushCharacter(if (isMiddleSize()) 0x0020 else 0x3000)
                 moveRelative(1, 0)
             }
@@ -419,12 +464,22 @@ class AribCaptionDecoder {
     private fun handleEsc(d: ByteArray, o: Int, end: Int): Int {
         val remain = end - o
         when (u(d, o)) {
-            0x6E -> gl = 2  // LS2
-            0x6F -> gl = 3  // LS3
-            0x7E -> gr = 1  // LS1R
-            0x7D -> gr = 2  // LS2R
-            0x7C -> gr = 3  // LS3R
-            0x24 -> {  // 2バイトのG集合またはDRCSの指示
+            0x6E -> gl = 2
+
+            // LS2
+            0x6F -> gl = 3
+
+            // LS3
+            0x7E -> gr = 1
+
+            // LS1R
+            0x7D -> gr = 2
+
+            // LS2R
+            0x7C -> gr = 3
+
+            // LS3R
+            0x24 -> { // 2バイトのG集合またはDRCSの指示
                 if (remain < 2) return -1
                 val p1 = u(d, o + 1)
                 if (p1 in 0x28..0x2B) {
@@ -440,7 +495,8 @@ class AribCaptionDecoder {
                 gEntry(p1)?.let { gx[0] = it }
                 return 2
             }
-            in 0x28..0x2B -> {  // 1バイトのG集合またはDRCSの指示
+
+            in 0x28..0x2B -> { // 1バイトのG集合またはDRCSの指示
                 if (remain < 2) return -1
                 val index = u(d, o) - 0x28
                 if (u(d, o + 1) == 0x20) {
@@ -451,6 +507,7 @@ class AribCaptionDecoder {
                 gEntry(u(d, o + 1))?.let { gx[index] = it }
                 return 2
             }
+
             else -> return 0
         }
         return 1
@@ -458,13 +515,23 @@ class AribCaptionDecoder {
 
     private fun gEntry(f: Int): Entry? = when (f) {
         0x42 -> Entry(GSet.KANJI)
-        0x4A, 0x36 -> Entry(GSet.ALPHANUMERIC)  // 英数、プロポーショナル英数
+
+        0x4A, 0x36 -> Entry(GSet.ALPHANUMERIC)
+
+        // 英数、プロポーショナル英数
         0x30, 0x37 -> Entry(GSet.HIRAGANA)
+
         0x31, 0x38 -> Entry(GSet.KATAKANA)
+
         0x32, 0x33, 0x34, 0x35 -> Entry(GSet.MOSAIC)
+
         0x49 -> Entry(GSet.JISX0201_KATAKANA)
-        0x39, 0x3A -> Entry(GSet.KANJI)  // JIS互換漢字1面・2面
+
+        0x39, 0x3A -> Entry(GSet.KANJI)
+
+        // JIS互換漢字1面・2面
         0x3B -> Entry(GSet.ADDITIONAL_SYMBOLS)
+
         else -> null
     }
 
@@ -478,20 +545,43 @@ class AribCaptionDecoder {
     private fun handleC1(d: ByteArray, o: Int, end: Int): Int {
         val remain = end - o
         when (val c = u(d, o)) {
-            in 0x80..0x87 -> textColor = clut(palette, c - 0x80)  // BKF〜WHF
-            0x88 -> { hScale = 0.5f; vScale = 0.5f }  // SSZ
-            0x89 -> { hScale = 0.5f; vScale = 1f }  // MSZ
-            0x8A -> { hScale = 1f; vScale = 1f }  // NSZ
-            0x8B -> {  // SZX
+            in 0x80..0x87 -> textColor = clut(palette, c - 0x80)
+
+            // BKF〜WHF
+            0x88 -> {
+                hScale = 0.5f
+                vScale = 0.5f
+            }
+
+            // SSZ
+            0x89 -> {
+                hScale = 0.5f
+                vScale = 1f
+            }
+
+            // MSZ
+            0x8A -> {
+                hScale = 1f
+                vScale = 1f
+            }
+
+            // NSZ
+            0x8B -> { // SZX
                 if (remain < 2) return -1
                 when (u(d, o + 1)) {
                     0x41 -> vScale = 2f
+
                     0x44 -> hScale = 2f
-                    0x45 -> { hScale = 2f; vScale = 2f }
+
+                    0x45 -> {
+                        hScale = 2f
+                        vScale = 2f
+                    }
                 }
                 return 2
             }
-            0x90 -> {  // COL
+
+            0x90 -> { // COL
                 if (remain < 2) return -1
                 val p1 = u(d, o + 1)
                 if (p1 == 0x20) {
@@ -506,39 +596,56 @@ class AribCaptionDecoder {
                 }
                 return 2
             }
-            0x91 -> {  // FLC
+
+            0x91 -> { // FLC
                 if (remain < 2) return -1
                 flashing = u(d, o + 1) == 0x40 || u(d, o + 1) == 0x47
                 return 2
             }
-            0x92 -> {  // CDC
+
+            0x92 -> { // CDC
                 if (remain < 2) return -1
                 if (u(d, o + 1) == 0x20) return if (remain < 3) -1 else 3
                 return 2
             }
-            0x93, 0x94 -> return 2  // POL, WMM
-            0x9D -> {  // TIME
+
+            0x93, 0x94 -> return 2
+
+            // POL, WMM
+            0x9D -> { // TIME
                 if (remain < 3) return -1
                 when (u(d, o + 1)) {
                     0x20 -> {
                         waitMs += (u(d, o + 2) and 0x3F) * 100L
                         hasWait = true
                     }
+
                     0x28 -> {}
+
                     else -> return -1
                 }
                 return 3
             }
-            0x95 -> return -1  // MACRO（ARIB TR-B14で不使用）
-            0x98 -> return if (remain < 2) -1 else 2  // RPC
-            0x99 -> underline = false  // SPL
-            0x9A -> underline = true  // STL
-            0x97 -> {  // HLC
+
+            0x95 -> return -1
+
+            // MACRO（ARIB TR-B14で不使用）
+            0x98 -> return if (remain < 2) -1 else 2
+
+            // RPC
+            0x99 -> underline = false
+
+            // SPL
+            0x9A -> underline = true
+
+            // STL
+            0x97 -> { // HLC
                 if (remain < 2) return -1
                 enclosure = u(d, o + 1) and 0x0F
                 return 2
             }
-            0x9B -> {  // CSI
+
+            0x9B -> { // CSI
                 val n = handleCsi(d, o + 1, end)
                 return if (n < 0) -1 else 1 + n
             }
@@ -571,23 +678,42 @@ class AribCaptionDecoder {
         }
         if (++o >= remain) return -1
         when (u(d, start + o)) {
-            0x53 -> {  // SWF
+            0x53 -> { // SWF
                 if (paramCount == 1) swf = param1 and 0xFF
                 resetWritingFormat()
             }
-            0x56 -> { displayWidth = param1; displayHeight = param2 }  // SDF
-            0x57 -> { charWidth = param1; charHeight = param2 }  // SSM
-            0x58 -> hSpacing = param1  // SHS
-            0x59 -> vSpacing = param1  // SVS
-            0x5F -> {  // SDP
+
+            0x56 -> {
+                displayWidth = param1
+                displayHeight = param2
+            }
+
+            // SDF
+            0x57 -> {
+                charWidth = param1
+                charHeight = param2
+            }
+
+            // SSM
+            0x58 -> hSpacing = param1
+
+            // SHS
+            0x59 -> vSpacing = param1
+
+            // SVS
+            0x5F -> { // SDP
                 displayX = param1
                 if (paramCount >= 2) displayY = param2
                 if (!posInited) setAbsolutePos(0, 0)
             }
-            0x61 -> setAbsoluteCoordinate(param1, param2)  // ACPS
-            0x63 -> {  // ORN
-                if (param1 == 0) stroke = false
-                else if (param1 == 1 && paramCount >= 2) {
+
+            0x61 -> setAbsoluteCoordinate(param1, param2)
+
+            // ACPS
+            0x63 -> { // ORN
+                if (param1 == 0) {
+                    stroke = false
+                } else if (param1 == 1 && paramCount >= 2) {
                     val p2 = param2 / 100
                     val p3 = param2 % 100
                     if (p2 >= 8 || p3 >= 16) return -1
@@ -595,11 +721,21 @@ class AribCaptionDecoder {
                     strokeColor = clut(p2, p3)
                 }
             }
-            0x64 -> when (param1) {  // MDF
-                0 -> { bold = false; italic = false }
+
+            0x64 -> when (param1) { // MDF
+                0 -> {
+                    bold = false
+                    italic = false
+                }
+
                 1 -> bold = true
+
                 2 -> italic = true
-                3 -> { bold = true; italic = true }
+
+                3 -> {
+                    bold = true
+                    italic = true
+                }
             }
         }
         return o + 1
@@ -622,10 +758,12 @@ class AribCaptionDecoder {
                 pushCharacter(if (ch >= 0x79 && isMiddleSize()) t.KANA_SYMBOLS_HALF[ch - 0x79] else table[index])
                 moveRelative(1, 0)
             }
+
             GSet.JISX0201_KATAKANA -> {
                 pushCharacter(if (isMiddleSize()) t.JISX0201_KATAKANA_HALF[index] else t.JISX0201_KATAKANA[index])
                 moveRelative(1, 0)
             }
+
             GSet.KANJI, GSet.ADDITIONAL_SYMBOLS -> {
                 // 84区以降はARIBの追加漢字・追加記号
                 val ku = index
@@ -646,23 +784,30 @@ class AribCaptionDecoder {
                 }
                 moveRelative(1, 0)
             }
+
             GSet.ALPHANUMERIC -> {
                 pushCharacter(if (isMiddleSize()) t.ALNUM_HALF[index] else t.ALNUM_FULL[index])
                 moveRelative(1, 0)
             }
+
             GSet.MACRO -> {
                 if (ch in 0x60..0x6F) {
                     val macro = t.MACROS[ch and 0x0F]
                     if (!parseStatementBody(macro, 0, macro.size)) return -1
                 }
             }
+
             GSet.DRCS0, GSet.DRCS1_15 -> {
                 val key = if (entry.set.bytes == 2) (ch shl 8) or ch2 else ch
                 val drcs = drcsMaps[entry.drcs][key]
-                if (drcs == null) pushCharacter(0x3013)  // 未受信のDRCSは〓にする
-                else pushDrcs((entry.drcs shl 16) or key, drcs)
+                if (drcs == null) {
+                    pushCharacter(0x3013) // 未受信のDRCSは〓にする
+                } else {
+                    pushDrcs((entry.drcs shl 16) or key, drcs)
+                }
                 moveRelative(1, 0)
             }
+
             GSet.MOSAIC -> {}
         }
         return entry.set.bytes
@@ -677,8 +822,11 @@ class AribCaptionDecoder {
     private fun pushDrcs(code: Int, drcs: AribDrcs) {
         applyPendingWrap()
         val alternative = drcs.alternativeCodepoint
-        if (alternative == 0) text.append('\u3013')
-        else if (!isRubyMode()) text.appendCodePoint(alternative)
+        if (alternative == 0) {
+            text.append('\u3013')
+        } else if (!isRubyMode()) {
+            text.appendCodePoint(alternative)
+        }
         usedDrcs.putIfAbsent(code, drcs)
         pushChar(if (alternative == 0) AribCaptionChar.Type.DRCS else AribCaptionChar.Type.DRCS_REPLACED, alternative, 0, code)
     }
@@ -692,7 +840,7 @@ class AribCaptionDecoder {
         val c = AribCaptionChar(
             type, codepoint, pua, drcsCode, posX, posY - sectionHeight(),
             charWidth, charHeight, hSpacing, vSpacing, hScale, vScale,
-            textColor, backColor, if (stroke) strokeColor else 0, style, enclosure, flashing,
+            textColor, backColor, if (stroke) strokeColor else 0, style, enclosure, flashing
         )
         if (needNewRegion()) {
             regions += AribCaptionRegion(posX, posY - sectionHeight(), sectionHeight(), isRubyMode())

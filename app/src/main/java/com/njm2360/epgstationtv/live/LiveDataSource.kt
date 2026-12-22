@@ -27,20 +27,20 @@ import java.util.concurrent.Semaphore
  *
  * 同じFactoryの接続は同時に1つにし、前の接続を閉じ終えてから次を開く
  * EPGStationは配信の開始と停止を1つずつ順に処理し、開始はチューナーが空くまで十数秒待つ
- * 次の接続が先に届くと、前の接続の停止が開始の後に回り、自分の使っていたチューナーが空かずに選局が失敗する
+ * 次の接続が先に届くと、前の接続の停止が次の接続の開始より後に処理される。前の接続が使っていたチューナーが空かないので、次の接続の選局が失敗する
  */
 @OptIn(UnstableApi::class)
 class LiveDataSource private constructor(
     private val upstream: DataSource,
     private val slot: Slot,
     private val onStreamsChanged: (Uri) -> Unit,
-    private val onDataPacket: (ByteArray) -> Unit,
+    private val onDataPacket: (ByteArray) -> Unit
 ) : DataSource by upstream {
 
     class Factory(
         private val upstream: DataSource.Factory,
         private val onStreamsChanged: (Uri) -> Unit,
-        private val onDataPacket: (ByteArray) -> Unit,
+        private val onDataPacket: (ByteArray) -> Unit
     ) : DataSource.Factory {
         private val slot = Slot()
 
@@ -50,6 +50,7 @@ class LiveDataSource private constructor(
     /** 1つだけの接続の枠 */
     private class Slot {
         private val semaphore = Semaphore(1)
+
         @Volatile private var releasedAt = 0L
 
         /** 選局の取り消しで中断される */
@@ -143,7 +144,7 @@ class LiveDataSource private constructor(
         private fun readPacket() {
             val pid = u16(packet, 1) and 0x1FFF
             // PMTを読むまでは映像のPIDが分からない
-            if (pid == 0 || streams != null && pid !in avPids) onDataPacket(packet)
+            if (pid == 0 || (streams != null && pid !in avPids)) onDataPacket(packet)
             val reader = when (pid) {
                 0 -> pat
                 pmtPid -> pmt

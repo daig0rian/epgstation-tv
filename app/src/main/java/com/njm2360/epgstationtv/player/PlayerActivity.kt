@@ -96,7 +96,7 @@ abstract class PlayerActivity : AppCompatActivity() {
 
     /**
      * ウィンドウのうちSurfaceViewの映像だけを表示する範囲（transparent region）は、レイアウト時のViewの位置で決まり、アニメーションでは更新されない。
-     * 上にずらして出し始めた位置で決まると下端が次のレイアウトまで表示されないので、ずらす前の位置を範囲から除く
+     * 範囲が上にずらして出し始めた位置で決まると、下端が次のレイアウトまで表示されないので、ずらす前の位置を範囲から除く
      */
     private inner class TimeBar : FrameLayout(this@PlayerActivity) {
         override fun gatherTransparentRegion(region: Region?): Boolean {
@@ -108,7 +108,7 @@ abstract class PlayerActivity : AppCompatActivity() {
         }
     }
 
-    /** 下端に向けて映像に溶け込む黒の帯。上から2/3までに文字を置く。2/3までは、白い映像の上でも白い文字のコントラスト比が4.5以上になる濃さにする */
+    /** 下端に向けて透明になる黒の帯。上から2/3までに文字を置く。2/3までは、白い映像の上でも白い文字のコントラスト比が4.5以上になる濃さにする */
     private fun buildTimeBar() = TimeBar().apply {
         background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xE6000000.toInt(), 0xCC000000.toInt(), 0xB3000000.toInt(), Color.TRANSPARENT))
         setPadding(dp(32), dp(16), dp(32), dp(40))
@@ -181,7 +181,7 @@ abstract class PlayerActivity : AppCompatActivity() {
         val audio = audioTracks()
         return listOf(
             "音声" to if (audio.size > 1) ({ showAudioChoices(audio) }) else null,
-            "字幕" to { showCaptionChoices() },
+            "字幕" to { showCaptionChoices() }
         )
     }
 
@@ -193,25 +193,39 @@ abstract class PlayerActivity : AppCompatActivity() {
     /** 早送り・早戻し中は音声トラックが止まっていて選択状態を持たないので、現在の音声は指定から求める。指定が無い場合は主音声 */
     private fun showAudioChoices(tracks: List<Tracks.Group>) {
         val current = tracks.indexOfFirst { it.mediaTrackGroup in player.trackSelectionParameters.overrides }
-        showMenu("音声", tracks.mapIndexed { i, track ->
-            val name = if (i == 0) "主音声" else if (tracks.size == 2) "副音声" else "副音声$i"
-            name to {
-                Log.i(tag, "audio $name")
-                player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
-                    .setOverrideForType(TrackSelectionOverride(track.mediaTrackGroup, 0)).build()
-            }
-        }, focus = current.coerceAtLeast(0))
+        showMenu(
+            "音声",
+            tracks.mapIndexed { i, track ->
+                val name = if (i == 0) {
+                    "主音声"
+                } else if (tracks.size == 2) {
+                    "副音声"
+                } else {
+                    "副音声$i"
+                }
+                name to {
+                    Log.i(tag, "audio $name")
+                    player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                        .setOverrideForType(TrackSelectionOverride(track.mediaTrackGroup, 0)).build()
+                }
+            },
+            focus = current.coerceAtLeast(0)
+        )
     }
 
     private fun showCaptionChoices() {
         val choices = listOf(true to "入", false to "切")
-        showMenu("字幕", choices.map { (on, text) ->
-            text to {
-                Log.i(tag, "captions $on")
-                setCaptionsOn(on)
-                store.saveCaptionsOn(on)
-            }
-        }, focus = choices.indexOfFirst { it.first == captionsOn })
+        showMenu(
+            "字幕",
+            choices.map { (on, text) ->
+                text to {
+                    Log.i(tag, "captions $on")
+                    setCaptionsOn(on)
+                    store.saveCaptionsOn(on)
+                }
+            },
+            focus = choices.indexOfFirst { it.first == captionsOn }
+        )
     }
 
     /** 字幕のトラックは選んだまま、表示だけを切り替える */

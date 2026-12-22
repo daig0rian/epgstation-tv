@@ -8,8 +8,7 @@ class ViewingStore(context: Context) {
 
     fun position(recordedId: Int) = prefs.getLong("position_$recordedId", 0)
 
-    fun savePosition(recordedId: Int, positionMs: Long) =
-        prefs.edit().putLong("position_$recordedId", positionMs).apply()
+    fun savePosition(recordedId: Int, positionMs: Long) = prefs.edit().putLong("position_$recordedId", positionMs).apply()
 
     fun clearPosition(recordedId: Int) = prefs.edit().remove("position_$recordedId").apply()
 

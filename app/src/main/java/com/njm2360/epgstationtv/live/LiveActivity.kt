@@ -114,16 +114,16 @@ class LiveActivity : PlayerActivity() {
         })
     }
 
-    // EPGStationは配信の開始を1つずつ処理する。ほかの選局がチューナーを待っている間（約12秒）と、自分の待ち時間の合計より長く待つ
+    // EPGStationは配信の開始を1つずつ処理する。ほかの選局がチューナーを待つ時間（約12秒）と、この選局の待ち時間の合計より長く待つ
     private val http by lazy { Api.http.newBuilder().readTimeout(30, TimeUnit.SECONDS).build() }
 
     override fun mediaSourceFactory(): MediaSource.Factory = DefaultMediaSourceFactory(
         LiveDataSource.Factory(
             OkHttpDataSource.Factory(http),
             onStreamsChanged = { uri -> worker.post { reconnect(uri) } },
-            onDataPacket = { packet -> bml?.feed(packet) },
+            onDataPacket = { packet -> bml?.feed(packet) }
         ),
-        BroadcastTsExtractorsFactory(recording = false),
+        BroadcastTsExtractorsFactory(recording = false)
     ).setLoadErrorHandlingPolicy(object : DefaultLoadErrorHandlingPolicy() {
         // 選局の失敗は、サーバーが十数秒待った後の結果なので再試行しない
         override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo) = C.TIME_UNSET
@@ -190,10 +190,10 @@ class LiveActivity : PlayerActivity() {
 
     override fun submenuItems() = bmlItems() + listOf(
         "番組内容" to detailAction(),
-        recordItem(),
+        recordItem()
     ) + super.submenuItems() + listOf(
         "3桁入力選局" to if (columns.isEmpty()) null else ::showNumberInput,
-        "サブチャンネル選局" to columns.firstOrNull { it.channelId == channelId }?.let { { showSubchannels(it.networkId) } },
+        "サブチャンネル選局" to columns.firstOrNull { it.channelId == channelId }?.let { { showSubchannels(it.networkId) } }
     )
 
     /** 視聴中の局のチャンネルの一覧。サブチャンネルが番組を放送していない場合も、1項目の一覧を出す */
@@ -253,8 +253,8 @@ class LiveActivity : PlayerActivity() {
     private fun bmlItems(): List<Pair<CharSequence, (() -> Unit)?>> {
         val dButton = "dボタン" to if (playing) ::pressDButton else null
         val view = bml?.takeIf { it.isShowing } ?: return listOf(dButton)
-        fun color(name: String, color: Int, key: Int) =
-            SpannableStringBuilder().append("■ ", ForegroundColorSpan(color), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE).append(name) to { view.press(key) }
+
+        fun color(name: String, color: Int, key: Int) = SpannableStringBuilder().append("■ ", ForegroundColorSpan(color), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE).append(name) to { view.press(key) }
         return listOf(
             dButton,
             color("青", 0xFF0072D6.toInt(), BmlView.KEY_BLUE),
@@ -265,7 +265,7 @@ class LiveActivity : PlayerActivity() {
                 showInput("数字入力", "", InputType.TYPE_CLASS_NUMBER) { digits ->
                     digits.filter { it in '0'..'9' }.forEach { view.press(BmlView.KEY_DIGIT_0 + (it - '0')) }
                 }
-            },
+            }
         )
     }
 
@@ -303,8 +303,7 @@ class LiveActivity : PlayerActivity() {
             receivingText.visibility = if (receiving) View.VISIBLE else View.GONE
         }
 
-        override fun onInput(number: Boolean, value: String) =
-            showInput("文字入力", value, if (number) InputType.TYPE_CLASS_NUMBER else InputType.TYPE_CLASS_TEXT) { bml?.submitInput(it) }
+        override fun onInput(number: Boolean, value: String) = showInput("文字入力", value, if (number) InputType.TYPE_CLASS_NUMBER else InputType.TYPE_CLASS_TEXT) { bml?.submitInput(it) }
 
         override fun onError(message: String) = toast(message)
 
@@ -370,17 +369,24 @@ class LiveActivity : PlayerActivity() {
         if (stations.isEmpty()) return
         val recording = recordingReserves(now).map { it.channelId }
         val paint = label(17f).paint
-        showMenu(title, stations.map { column ->
-            val text = SpannableStringBuilder("${column.number} ${column.name}\t")
-            if (column.channelId in recording) text.append("● ", ForegroundColorSpan(MARK_RED), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            text.append(column.programAt(now)?.let { programName(it.name) } ?: "")
-            text.setSpan(TabStopSpan.Standard(dp(LIST_NAME_DP)), 0, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            // タブのある行はTextViewが末尾を省略しない
-            val tab = text.indexOf("\t") + 1
-            text.replace(tab, text.length, TextUtils.ellipsize(text.subSequence(tab, text.length), paint, dp(LIST_PROGRAM_DP).toFloat(), TextUtils.TruncateAt.END))
-            // 視聴中の放送局は選局し直さない。選局に失敗して映っていない場合は、同じ放送局でも選局し直す
-            text to { if (column.channelId != channelId || failure != null) select(column.channelId) }
-        }, focus = stations.indexOfFirst { it.channelId == channelId }.coerceAtLeast(0), widthDp = LIST_NAME_DP + LIST_PROGRAM_DP + 60, loop = true, itemGravity = Gravity.START)
+        showMenu(
+            title,
+            stations.map { column ->
+                val text = SpannableStringBuilder("${column.number} ${column.name}\t")
+                if (column.channelId in recording) text.append("● ", ForegroundColorSpan(MARK_RED), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                text.append(column.programAt(now)?.let { programName(it.name) } ?: "")
+                text.setSpan(TabStopSpan.Standard(dp(LIST_NAME_DP)), 0, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                // タブのある行はTextViewが末尾を省略しない
+                val tab = text.indexOf("\t") + 1
+                text.replace(tab, text.length, TextUtils.ellipsize(text.subSequence(tab, text.length), paint, dp(LIST_PROGRAM_DP).toFloat(), TextUtils.TruncateAt.END))
+                // 視聴中の放送局は選局し直さない。選局に失敗して映っていない場合は、同じ放送局でも選局し直す
+                text to { if (column.channelId != channelId || failure != null) select(column.channelId) }
+            },
+            focus = stations.indexOfFirst { it.channelId == channelId }.coerceAtLeast(0),
+            widthDp = LIST_NAME_DP + LIST_PROGRAM_DP + 60,
+            loop = true,
+            itemGravity = Gravity.START
+        )
     }
 
     /** 視聴中の番組の番組内容を開く。視聴は続ける。番組情報が無い場合はnull */
@@ -402,15 +408,16 @@ class LiveActivity : PlayerActivity() {
         return "録画する" to {
             when {
                 r == null -> confirmRecord(program) { reserveControl.reserve(program, id) }
-                // 停止した毎週予約の回など。EPGStationは除外した予約がある番組へのPOST /reservesを拒否するので、除外を解除する
+
+                // 停止した毎週予約の回など。EPGStationは除外した予約がある番組へのPOST /reservesにエラーを返すので、除外を解除する
                 r.isSkip -> confirmRecord(program) { reserveControl.register { Api.unskipReserve(r.id) } }
+
                 else -> reserveControl.edit(r)
             }
         }
     }
 
-    private fun confirmRecord(p: Program, record: () -> Unit) =
-        showMenu("録画", listOf("はい" to record, "いいえ" to {}), message = TextUtils.concat("放送中の番組を録画しますか？\n", programName(p.name)))
+    private fun confirmRecord(p: Program, record: () -> Unit) = showMenu("録画", listOf("はい" to record, "いいえ" to {}), message = TextUtils.concat("放送中の番組を録画しますか？\n", programName(p.name)))
 
     // ----録画開始のお知らせ----
 
@@ -429,7 +436,7 @@ class LiveActivity : PlayerActivity() {
             val station = columns.firstOrNull { it.channelId == r.channelId }?.name.orEmpty()
             lines += TextUtils.concat("${formatTime(r.startAt)} $station ", programName(r.name))
         }
-        // EPGStationのAPIではチューナーの空きが分からない。視聴中の局を録画する場合だけ、チューナーを共用するので切り替わらない
+        // EPGStationのAPIではチューナーの空きが分からない。視聴中の局を録画する場合だけ、チューナーを共用するので放送局が切り替わらない
         val networkId = columns.firstOrNull { it.channelId == channelId }?.networkId
         val shared = columns.filter { it.networkId == networkId }.map { it.channelId }
         if (reserveControl.reserves.none { it.channelId in shared && it.isRecordingAt(starting.first().startAt) }) {
@@ -511,13 +518,18 @@ class LiveActivity : PlayerActivity() {
         }
         when (event.keyCode) {
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_CHANNEL_UP -> selectNext(1)
+
             KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN -> selectNext(-1)
+
             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> if (event.repeatCount == 0) toggleTimeBar()
+
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> if (columns.isNotEmpty()) {
                 playKeySound(event.keyCode)
                 showPrograms()
             }
+
             KeyEvent.KEYCODE_MENU -> showSubmenu()
+
             else -> return super.dispatchKeyEvent(event)
         }
         return true
@@ -565,8 +577,11 @@ class LiveActivity : PlayerActivity() {
         private const val SCHEDULE_SPAN_MS = 12 * HOUR
 
         /** [channelId]がnullの場合は前回の放送局 */
-        fun start(activity: Activity, channelId: Long? = null) = start(activity, Intent(activity, LiveActivity::class.java).apply {
-            channelId?.let { putExtra(EXTRA_CHANNEL_ID, it) }
-        })
+        fun start(activity: Activity, channelId: Long? = null) = start(
+            activity,
+            Intent(activity, LiveActivity::class.java).apply {
+                channelId?.let { putExtra(EXTRA_CHANNEL_ID, it) }
+            }
+        )
     }
 }

@@ -63,7 +63,7 @@ class PlaybackActivity : PlayerActivity() {
         "再生速度",
         value = ::speedText,
         canMove = { SPEEDS.indexOf(speed) + it in SPEEDS.indices },
-        move = { setSpeed(SPEEDS[SPEEDS.indexOf(speed) + it]) },
+        move = { setSpeed(SPEEDS[SPEEDS.indexOf(speed) + it]) }
     )
 
     private lateinit var stateMark: StateMarkView
@@ -168,7 +168,7 @@ class PlaybackActivity : PlayerActivity() {
     // OkHttpを使う理由とRangeの区切り方はChunkedRangeDataSourceを参照
     override fun mediaSourceFactory() = DefaultMediaSourceFactory(
         ChunkedRangeDataSource.Factory(OkHttpDataSource.Factory(Api.http)) { recording },
-        BroadcastTsExtractorsFactory(recording),
+        BroadcastTsExtractorsFactory(recording)
     )
 
     private val repeatThrottle = KeyRepeatThrottle()
@@ -179,12 +179,14 @@ class PlaybackActivity : PlayerActivity() {
     /** 長押しで繰り返すのはスキップと早送り・早戻しだけ。再生・一時停止や再生バーの切り替えは単押しのみ */
     private fun accept(event: KeyEvent) = when (event.keyCode) {
         KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> repeatThrottle.accept(event)
+
         KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, KeyEvent.KEYCODE_MEDIA_REWIND -> {
             // 端に着いて通常再生に戻った後と、次の番組の再生を始めた後は、押し続けていても早送り・早戻しを始めない
             val accepted = event.repeatCount == 0 || (trickLevel != 0 && event.eventTime - trickKeyAt >= TRICK_REPEAT_MS)
             if (accepted) trickKeyAt = event.eventTime
             accepted
         }
+
         else -> event.repeatCount == 0
     }
 
@@ -193,18 +195,28 @@ class PlaybackActivity : PlayerActivity() {
         if (!accept(event)) return true
         when (event.keyCode) {
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE ->
-                if (trickLevel != 0) setTrickLevel(0) else {
+                if (trickLevel != 0) {
+                    setTrickLevel(0)
+                } else {
                     player.playWhenReady = !player.playWhenReady
                     Log.i(TAG, if (player.playWhenReady) "resume" else "pause")
                     showTimeBar()
                 }
+
             KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> setTrickLevel(if (trickLevel > 0) minOf(trickLevel + 1, RATES.size) else 1)
+
             KeyEvent.KEYCODE_MEDIA_REWIND -> setTrickLevel(if (trickLevel < 0) maxOf(trickLevel - 1, -RATES.size) else -1)
+
             KeyEvent.KEYCODE_DPAD_RIGHT -> seekBy(30_000)
+
             KeyEvent.KEYCODE_DPAD_LEFT -> seekBy(-10_000)
+
             KeyEvent.KEYCODE_DPAD_UP -> toggleTimeBar()
+
             KeyEvent.KEYCODE_DPAD_DOWN -> if (nextBanner.visibility == View.VISIBLE) end() else toggleTimeBar()
+
             KeyEvent.KEYCODE_MENU -> showSubmenu()
+
             else -> return super.dispatchKeyEvent(event)
         }
         return true
@@ -286,7 +298,7 @@ class PlaybackActivity : PlayerActivity() {
         Log.i(TAG, "trick level $trickLevel -> $level")
         trickLevel = level
         handler.removeCallbacks(step)
-        // 音声トラックを止める。音量0だけだとAACデコーダが再生クロックを進めてしまい、速度が上がらない
+        // 音声トラックを止める。音量0だけだとAACデコーダが再生クロックを進めるので、速度が上がらない
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, level != 0).build()
         if (isStepping()) {
@@ -433,14 +445,16 @@ class PlaybackActivity : PlayerActivity() {
         private const val LATEST_MARGIN_MS = 5_000L
 
         /** [nextIds]は続けて再生する番組のID */
-        fun start(activity: Activity, recorded: Recorded, fromStart: Boolean, nextIds: List<Int>) =
-            start(activity, Intent(activity, PlaybackActivity::class.java)
+        fun start(activity: Activity, recorded: Recorded, fromStart: Boolean, nextIds: List<Int>) = start(
+            activity,
+            Intent(activity, PlaybackActivity::class.java)
                 .putExtra(EXTRA_RECORDED_ID, recorded.id)
                 .putExtra(EXTRA_VIDEO_ID, recorded.videoFileId)
                 .putExtra(EXTRA_NAME, recorded.name)
                 .putExtra(EXTRA_FROM_START, fromStart)
                 .putExtra(EXTRA_RECORDING, recorded.isRecording)
-                .putExtra(EXTRA_NEXT_IDS, nextIds.toIntArray()))
+                .putExtra(EXTRA_NEXT_IDS, nextIds.toIntArray())
+        )
 
         private fun formatDuration(ms: Long): String {
             val s = ms / 1000

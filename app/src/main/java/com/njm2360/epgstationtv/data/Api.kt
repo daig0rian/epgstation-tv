@@ -25,8 +25,7 @@ import org.json.JSONObject
 class ReserveConflictException : IOException("reserve conflict")
 
 /** 成功以外の応答。EPGStationは失敗の理由を[body]に入れる */
-class HttpException(request: Request, code: Int, val body: String) :
-    IOException("${request.method} ${request.url} HTTP $code ${body.take(500)}")
+class HttpException(request: Request, code: Int, val body: String) : IOException("${request.method} ${request.url} HTTP $code ${body.take(500)}")
 
 /** 呼び出し元のスレッドで通信する。メインスレッドから呼ばないこと。API仕様はEPGStationの/api/docs（OpenAPI）にある */
 object Api {
@@ -84,7 +83,7 @@ object Api {
             .build()
     }
 
-    /** OSのCAにインポートしたCAを足す。インポートした証明書は中間CAでも信頼の起点になる。CAが無い場合はnull（OkHttpの既定） */
+    /** OSのCAにインポートしたCAを足す。インポートした証明書は中間CAでもトラストアンカーになる。CAが無い場合はnull（OkHttpの既定） */
     private fun trustManager(): X509TrustManager? {
         val encoded = prefs.getString(KEY_CA, null) ?: return null
         val store = KeyStore.getInstance(KeyStore.getDefaultType()).apply { load(null) }
@@ -179,14 +178,13 @@ object Api {
                 name = channel.getString("name"),
                 number = channelNumber(channel),
                 isMain = s in main,
-                programs = (0 until programs.length()).map { parseProgram(programs.getJSONObject(it)) }.sortedBy { it.startAt },
+                programs = (0 until programs.length()).map { parseProgram(programs.getJSONObject(it)) }.sortedBy { it.startAt }
             )
         }.sortedBy { it.number }
     }
 
     // 3桁番号 = リモコンキー番号×10 + サービスIDの下位3ビット + 1（ARIB TR-B14）
-    private fun channelNumber(channel: JSONObject) =
-        "%03d".format(channel.optInt("remoteControlKeyId") * 10 + (channel.getInt("serviceId") and 7) + 1)
+    private fun channelNumber(channel: JSONObject) = "%03d".format(channel.optInt("remoteControlKeyId") * 10 + (channel.getInt("serviceId") and 7) + 1)
 
     fun reserves(): List<Reserve> {
         val reserves = JSONObject(get("/reserves?type=all&isHalfWidth=true&limit=10000")).getJSONArray("reserves")
@@ -205,7 +203,7 @@ object Api {
 
     /** 1回だけの時間指定予約。[name]は予約一覧に出す名前で、録画の番組名はEPGStationが開始時刻の番組から付ける。チューナーが空いていない場合は[ReserveConflictException] */
     fun addReserve(slot: TimeSlot, name: String) = addReserve(
-        JSONObject().put("timeSpecifiedOption", JSONObject().put("name", name).put("channelId", slot.channelId).put("startAt", slot.startAt).put("endAt", slot.endAt)),
+        JSONObject().put("timeSpecifiedOption", JSONObject().put("name", name).put("channelId", slot.channelId).put("startAt", slot.startAt).put("endAt", slot.endAt))
     )
 
     /** EPGStationは500で応答し、本文のerrorsに理由を入れる */
@@ -253,7 +251,7 @@ object Api {
         change("PUT", "/rules/$id/enable")
     }
 
-    /** 無効にしたルールの予約はEPGStationが消す。取り消しに削除を使うと録画済み番組のruleIdが消え、まとめ番組がばらける */
+    /** 無効にしたルールの予約はEPGStationが消す。取り消しに削除を使うと、録画済み番組のruleIdが消えてまとめ番組から外れる */
     fun disableRule(id: Int) {
         change("PUT", "/rules/$id/disable")
     }
@@ -276,8 +274,7 @@ object Api {
         return JSONObject().put("keyword", name).put("channelIds", JSONArray().put(slot.channelId)).put("times", timesJson(listOf(time)))
     }
 
-    private fun timesJson(times: List<RuleTime>) =
-        JSONArray(times.map { JSONObject().put("week", it.week).put("start", it.start).put("range", it.range) })
+    private fun timesJson(times: List<RuleTime>) = JSONArray(times.map { JSONObject().put("week", it.week).put("start", it.start).put("range", it.range) })
 
     fun rules(): List<Rule> {
         val rules = JSONObject(get("/rules?limit=10000")).getJSONArray("rules")
@@ -359,7 +356,7 @@ object Api {
             isProtected = o.getBoolean("isProtected"),
             thumbnailId = if (thumbnails != null && thumbnails.length() > 0) thumbnails.getInt(0) else null,
             videoFileId = ts?.getInt("id"),
-            videoSize = ts?.optLong("size") ?: 0,
+            videoSize = ts?.optLong("size") ?: 0
         )
     }
 
@@ -372,7 +369,7 @@ object Api {
         extended = o.stringOrEmpty("extended"),
         genre1 = o.intOrNull("genre1"),
         videoResolution = o.stringOrEmpty("videoResolution"),
-        audioComponentType = o.intOrNull("audioComponentType"),
+        audioComponentType = o.intOrNull("audioComponentType")
     )
 
     private fun parseReserve(o: JSONObject, recording: List<Recorded>) = Reserve(
@@ -389,7 +386,7 @@ object Api {
         endAt = o.getLong("endAt"),
         name = o.getString("name"),
         description = o.stringOrEmpty("description"),
-        extended = o.stringOrEmpty("extended"),
+        extended = o.stringOrEmpty("extended")
     )
 
     private fun parseRule(o: JSONObject): Rule {
@@ -405,11 +402,12 @@ object Api {
             isTimeSpecification = o.getBoolean("isTimeSpecification"),
             hasOtherConditions = listOf("keyRegExp", "description", "extended", "isFree").any { search.optBoolean(it) } ||
                 listOf("genres", "searchPeriods").any { (search.optJSONArray(it)?.length() ?: 0) > 0 } ||
-                search.stringOrEmpty("ignoreKeyword").isNotEmpty() || !search.isNull("durationMax"),
+                search.stringOrEmpty("ignoreKeyword").isNotEmpty() || !search.isNull("durationMax")
         )
     }
 
     // isNullはキーが無い場合もtrue
     private fun JSONObject.intOrNull(key: String) = if (isNull(key)) null else getInt(key)
+
     private fun JSONObject.stringOrEmpty(key: String) = if (isNull(key)) "" else getString(key)
 }

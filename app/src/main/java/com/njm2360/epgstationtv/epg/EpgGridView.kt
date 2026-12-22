@@ -247,7 +247,7 @@ class EpgGridView(context: Context) : FrameLayout(context) {
         return RectF(x + 1, timeY(halfHourFloor(programs[cursorIndex].startAt), top) + 1, x + columnWidth, bottomY)
     }
 
-    /** カーソルが隠れた番組にあり、次の枠との境界が表示範囲の上端にある。帯を境界の上に置けず、次の番組名に重なる */
+    /** カーソルが隠れた番組にあり、次の枠との境界が表示範囲の上端にある。帯は境界の上に置けないので、次の番組名に重なる */
     fun isStripAtTop(): Boolean {
         val programs = columns.getOrNull(cursorColumn)?.programs ?: return false
         val hidden = hidden.getOrNull(cursorColumn) ?: return false
@@ -280,8 +280,12 @@ class EpgGridView(context: Context) : FrameLayout(context) {
             shownCursor.set(target)
         } else {
             val f = ENTER_INTERPOLATOR.getInterpolation(t)
-            shownCursor.set(from.left + (target.left - from.left) * f, from.top + (target.top - from.top) * f,
-                from.right + (target.right - from.right) * f, from.bottom + (target.bottom - from.bottom) * f)
+            shownCursor.set(
+                from.left + (target.left - from.left) * f,
+                from.top + (target.top - from.top) * f,
+                from.right + (target.right - from.right) * f,
+                from.bottom + (target.bottom - from.bottom) * f
+            )
             cursor.postInvalidateOnAnimation()
         }
         canvas.drawRect(shownCursor, cursorPaint)
@@ -419,8 +423,11 @@ class EpgGridView(context: Context) : FrameLayout(context) {
         val mark = reserveColors[p.id]
         // 「予」は開始の分の下に書く。2行目が収まらない枠では番組名の前に書く
         val inlineMark = mark != null && 2 * cellPaint.fontSpacing > available
-        val layout = if (inlineMark) inlineMarkLayouts.getOrPut(p.id) { buildLayout(p, cellPaint, mark) }
-        else layouts.get(p.id) ?: buildLayout(p, cellPaint).also { layouts.put(p.id, it) }
+        val layout = if (inlineMark) {
+            inlineMarkLayouts.getOrPut(p.id) { buildLayout(p, cellPaint, mark) }
+        } else {
+            layouts.get(p.id) ?: buildLayout(p, cellPaint).also { layouts.put(p.id, it) }
+        }
         var line = layout.getLineForVertical(available.toInt())
         if (line > 0 && layout.getLineBottom(line) > available) line--
         val minute = (p.startAt / MINUTE % 60).toInt()
@@ -568,8 +575,13 @@ class EpgGridView(context: Context) : FrameLayout(context) {
     companion object {
         // 3・5チャンネルの文字の大きさは、1枠の1行の文字数と1時間の行数を優先した値。7チャンネル以上は、文字数より離れた位置からの読みやすさを優先した値
         val MODES = listOf(
-            Mode(3, 3, 1.64f), Mode(5, 4, 1.3f), Mode(7, 5, 1.15f), Mode(9, 7, 1.05f),
-            Mode(11, 8, 1f), Mode(15, 10, 0.9f), Mode(19, 12, 0.79f),
+            Mode(3, 3, 1.64f),
+            Mode(5, 4, 1.3f),
+            Mode(7, 5, 1.15f),
+            Mode(9, 7, 1.05f),
+            Mode(11, 8, 1f),
+            Mode(15, 10, 0.9f),
+            Mode(19, 12, 0.79f)
         )
         private const val DEFAULT_MODE = 2
 
@@ -588,6 +600,7 @@ class EpgGridView(context: Context) : FrameLayout(context) {
 
         /** JSTは時間単位の時差なので、UTCのまま30分で切り捨ててよい */
         private fun halfHourFloor(time: Long) = time / HALF_HOUR * HALF_HOUR
+
         private const val HEADER_COLOR = 0xFF46494D.toInt()
 
         /** 見出しに書く土曜・日曜の文字色。[HEADER_COLOR]とのコントラスト比を4.5以上にする */
@@ -603,7 +616,7 @@ class EpgGridView(context: Context) : FrameLayout(context) {
             1 to (0xFFB99BDB.toInt() to 0xFFF0E8F8.toInt()),
             4 to (0xFF8FCB8A.toInt() to 0xFFE6F4E4.toInt()),
             3 to (0xFFD9AE7E.toInt() to 0xFFF6EBDD.toInt()),
-            7 to (0xFF86BDE8.toInt() to 0xFFE3F0FA.toInt()),
+            7 to (0xFF86BDE8.toInt() to 0xFFE3F0FA.toInt())
         )
 
         /** 終了が[time]より後の最初の番組。programsは重ならず開始時刻順の前提 */

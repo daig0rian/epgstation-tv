@@ -5,10 +5,10 @@ import android.content.Intent
 import com.njm2360.epgstationtv.data.*
 import com.njm2360.epgstationtv.ui.*
 
-/** チューナーが空いていないため断られた予約。[programId]は予約重複確認で予約し直す番組で、0は予約し直さない */
+/** チューナーが空いていないためEPGStationが追加しなかった予約。[programId]は予約重複確認で予約し直す番組で、0は予約し直さない */
 class RefusedReserveException(val name: String, val startAt: Long, val endAt: Long, val programId: Long = 0) : Exception("reserve refused: $name")
 
-/** [Worker.update]と同じ。断られた予約は予約重複確認へ案内する */
+/** [Worker.update]と同じ。追加されなかった予約は予約重複確認へ案内する */
 fun Worker.updateReserves(context: Context, errorText: String, action: () -> Unit, reload: () -> Unit) = update(errorText, {
     try {
         action()
@@ -25,6 +25,7 @@ fun Context.showNewConflict(before: List<Reserve>, after: List<Reserve>) {
 }
 
 private fun Context.showConflict(message: String, conflictScreen: Intent) = showMenu(
-    "予約重複確認", listOf("はい" to { startActivity(conflictScreen) }, "いいえ" to {}),
-    message = "$message\n予約重複確認画面を表示しますか？",
+    "予約重複確認",
+    listOf("はい" to { startActivity(conflictScreen) }, "いいえ" to {}),
+    message = "$message\n予約重複確認画面を表示しますか？"
 )

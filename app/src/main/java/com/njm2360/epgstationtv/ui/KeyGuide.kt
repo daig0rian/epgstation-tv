@@ -60,15 +60,20 @@ class KeyGuide(context: Context, keys: KeyEntries) : LinearLayout(context) {
         removeAllViews()
         val keys = popupKeys ?: keys
         keys.chunked((keys.size + 1) / 2).forEach { row ->
-            addView(LinearLayout(context).apply {
-                row.forEach { (key, text) ->
-                    addView(LinearLayout(context).apply {
-                        gravity = Gravity.CENTER_VERTICAL
-                        addView(KeyIcon(context, key), LinearLayout.LayoutParams(context.dp(24), context.dp(18)))
-                        addView(context.label(16f, Color.WHITE).apply { this.text = text }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { leftMargin = context.dp(6) })
-                    }, LinearLayout.LayoutParams(context.dp(220), context.dp(22)))
+            addView(
+                LinearLayout(context).apply {
+                    row.forEach { (key, text) ->
+                        addView(
+                            LinearLayout(context).apply {
+                                gravity = Gravity.CENTER_VERTICAL
+                                addView(KeyIcon(context, key), LinearLayout.LayoutParams(context.dp(24), context.dp(18)))
+                                addView(context.label(16f, Color.WHITE).apply { this.text = text }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { leftMargin = context.dp(6) })
+                            },
+                            LinearLayout.LayoutParams(context.dp(220), context.dp(22))
+                        )
+                    }
                 }
-            })
+            )
         }
     }
 }
@@ -95,6 +100,7 @@ private class KeyIcon(context: Context, private val key: Key) : View(context) {
                 paint.strokeWidth = u
                 canvas.drawCircle(cx, cy, 3 * u, paint)
             }
+
             Key.BACK -> {
                 paint.style = Paint.Style.STROKE
                 paint.strokeWidth = u
@@ -108,23 +114,28 @@ private class KeyIcon(context: Context, private val key: Key) : View(context) {
                 triangle(cx - u, cy - 2.5f * u, -2.5f * u, 2 * u)
                 canvas.drawPath(path, paint)
             }
+
             Key.MENU -> for (dy in listOf(-2.5f, 0f, 2.5f)) canvas.drawRect(cx - 3 * u, cy + (dy - 0.5f) * u, cx + 3 * u, cy + (dy + 0.5f) * u, paint)
+
             Key.UP_DOWN -> {
                 triangle(cx, cy - u, -3 * u, 3 * u, vertical = true)
                 triangle(cx, cy + u, 3 * u, 3 * u, vertical = true)
                 canvas.drawPath(path, paint)
             }
+
             Key.LEFT_RIGHT -> {
                 triangle(cx - u, cy, -3 * u, 3 * u)
                 triangle(cx + u, cy, 3 * u, 3 * u)
                 canvas.drawPath(path, paint)
             }
+
             Key.PLAY_PAUSE -> {
                 triangle(cx - 4 * u, cy, 3 * u, 3 * u)
                 canvas.drawPath(path, paint)
                 canvas.drawRect(cx + 0.5f * u, cy - 3 * u, cx + 1.7f * u, cy + 3 * u, paint)
                 canvas.drawRect(cx + 2.8f * u, cy - 3 * u, cx + 4f * u, cy + 3 * u, paint)
             }
+
             Key.REWIND -> {
                 // 2つの三角形を1つのPathで描くと、実機では左の三角形の内側が塗られない。三角形ごとに描く
                 triangle(cx, cy, -3.5f * u, 3 * u)
@@ -133,6 +144,7 @@ private class KeyIcon(context: Context, private val key: Key) : View(context) {
                 triangle(cx + 3.5f * u, cy, -3.5f * u, 3 * u)
                 canvas.drawPath(path, paint)
             }
+
             Key.FAST_FORWARD -> {
                 triangle(cx - 3.5f * u, cy, 3.5f * u, 3 * u)
                 triangle(cx, cy, 3.5f * u, 3 * u)

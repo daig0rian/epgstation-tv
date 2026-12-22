@@ -18,7 +18,7 @@
 
 package com.njm2360.epgstationtv.arib
 
-// ARIB STD-B24字幕の1字幕文。libaribcaptionのcaption.hppのCaptionを写した形。
+// ARIB STD-B24字幕の1字幕文。libaribcaptionのcaption.hppのCaptionを移植したもの。
 // 座標は字幕プレーン（planeWidth × planeHeight、通常960×540）のdot単位で、原点は左上。
 class AribCaption(
     val timeUs: Long,
@@ -32,7 +32,7 @@ class AribCaption(
     val text: String,
     val regions: List<AribCaptionRegion>,
     // 字幕文で使ったDRCS。キーはAribCaptionChar.drcsCode
-    val drcs: Map<Int, AribDrcs>,
+    val drcs: Map<Int, AribDrcs>
 ) {
     companion object {
         const val DURATION_INDEFINITE = Long.MAX_VALUE
@@ -71,10 +71,10 @@ class AribCaptionChar(
     // styleにSTYLE_STROKEがある場合の縁取りの色
     val strokeColor: Int,
     val style: Int,
-    // HLCの囲み。ENCLOSURE_* の組み合わせで、線の色はtextColor
+    // HLCの囲み。ENCLOSURE_*の組み合わせで、線の色はtextColor
     val enclosure: Int,
     // FLCで点滅を指定された文字
-    val flashing: Boolean,
+    val flashing: Boolean
 ) {
     enum class Type { TEXT, DRCS, DRCS_REPLACED }
 

@@ -25,7 +25,7 @@ class HomeActivity : AppCompatActivity() {
         "テレビ" to { LiveActivity.start(this) },
         "番組表" to { startActivity(Intent(this, EpgActivity::class.java)) },
         "録画一覧" to { startActivity(Intent(this, RecordedListActivity::class.java)) },
-        "予約一覧" to { startActivity(Intent(this, ReserveListActivity::class.java)) },
+        "予約一覧" to { startActivity(Intent(this, ReserveListActivity::class.java)) }
     )
     private var cursor = 2
     private val tiles = mutableListOf<TextView>()
@@ -102,14 +102,19 @@ class HomeActivity : AppCompatActivity() {
         if (!repeatThrottle.accept(event)) return true
         when (event.keyCode) {
             KeyEvent.KEYCODE_DPAD_LEFT -> if (cursor > 0) cursor-- else return true
+
             KeyEvent.KEYCODE_DPAD_RIGHT -> if (cursor < items.size - 1) cursor++ else return true
+
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER ->
                 if (Api.serverUrl.isEmpty()) openConnectionSettings() else items[cursor].second()
+
             KeyEvent.KEYCODE_MENU -> openSettings()
+
             KeyEvent.KEYCODE_BACK -> {
                 playKeySound(event.keyCode)
                 return super.dispatchKeyEvent(event)
             }
+
             else -> return super.dispatchKeyEvent(event)
         }
         playKeySound(event.keyCode)
@@ -129,7 +134,7 @@ class HomeActivity : AppCompatActivity() {
             SettingRow("更新の通知", { if (Updater.notifyOn(this)) "入" else "切" }, listOf("入", "切")) { Updater.setNotifyOn(this, it < 0) },
             SettingRow("時計表示", { if (store.clockOn()) "入" else "切" }, listOf("入", "切")) { store.saveClockOn(it < 0) },
             SettingRow("郵便番号", { store.zipCode().ifEmpty { "未設定" } }),
-            SettingRow("接続設定", { "" }),
+            SettingRow("接続設定", { "" })
         )
         refresh = showSettings("設定", null, rows) { i ->
             when (i) {
@@ -155,10 +160,16 @@ class HomeActivity : AppCompatActivity() {
         var refresh = {}
         val rows = listOf(
             SettingRow("サーバーURL", { Api.serverUrl.ifEmpty { "未設定" } }),
-            SettingRow("CA証明書", { if (Api.hasCa) "インポート済み" else "なし" }),
+            SettingRow("CA証明書", { if (Api.hasCa) "インポート済み" else "なし" })
         )
         refresh = showSettings("接続設定", null, rows) { i ->
-            if (i == 0) editServerUrl(refresh) else if (Api.hasCa) showCaMenu(refresh) else importCa(refresh)
+            if (i == 0) {
+                editServerUrl(refresh)
+            } else if (Api.hasCa) {
+                showCaMenu(refresh)
+            } else {
+                importCa(refresh)
+            }
             false
         }
     }
@@ -177,20 +188,28 @@ class HomeActivity : AppCompatActivity() {
         }
     }
 
-    private fun showCaMenu(refresh: () -> Unit) = showMenu("CA証明書", listOf(
-        "別の証明書をインポート" to { importCa(refresh) },
-        "削除" to { confirmRemoveCa(refresh) },
-    ))
+    private fun showCaMenu(refresh: () -> Unit) = showMenu(
+        "CA証明書",
+        listOf(
+            "別の証明書をインポート" to { importCa(refresh) },
+            "削除" to { confirmRemoveCa(refresh) }
+        )
+    )
 
-    private fun confirmRemoveCa(refresh: () -> Unit) = showMenu("CA証明書", listOf(
-        "削除" to {
-            Api.removeCa()
-            Log.i(TAG, "ca removed")
-            refresh()
-            toast("CA証明書を削除しました")
-        },
-        "キャンセル" to {},
-    ), "CA証明書を削除しますか？", focus = 1)
+    private fun confirmRemoveCa(refresh: () -> Unit) = showMenu(
+        "CA証明書",
+        listOf(
+            "削除" to {
+                Api.removeCa()
+                Log.i(TAG, "ca removed")
+                refresh()
+                toast("CA証明書を削除しました")
+            },
+            "キャンセル" to {}
+        ),
+        "CA証明書を削除しますか？",
+        focus = 1
+    )
 
     private fun importCa(refresh: () -> Unit) = showInput("CA証明書URL", "http://") { url ->
         worker.execute {
