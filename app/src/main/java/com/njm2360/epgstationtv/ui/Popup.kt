@@ -188,14 +188,21 @@ private fun Context.adjustView(row: AdjustRow) = LinearLayout(this).apply {
     }
 }
 
+/** [showMenu]と[showSettings]の項目の下に出す補足 */
+private fun Context.noteLabel(text: CharSequence) = label(14f).apply {
+    this.text = text
+    setPadding(dp(4), dp(6), dp(4), 0)
+}
+
 // 横並びの確認で、項目の上に出す内容の高さの上限。続きがあると分かるよう、行の途中で切れる値にする
 private const val MAX_CONTENT_DP = 296
 
-/** サブメニューと確認。[adjust]は項目の先頭に置き、最初のカーソルにする。[content]は項目の上に出す。[horizontal]は確認用の横並び。動作がnullの項目は選べない。横並びで[content]が長い場合は、[content]だけを上下キーでスクロールする。[loop]は縦並びの端で上下キーを押した場合に反対側の端へ移る。[itemGravity]は項目の文字の位置。縦並びでは[gapAfter]の位置の項目の下を広げ、続く項目と分ける */
+/** サブメニューと確認。[adjust]は項目の先頭に置き、最初のカーソルにする。[content]は項目の上に出す。[horizontal]は確認用の横並び。動作がnullの項目は選べない。横並びで[content]が長い場合は、[content]だけを上下キーでスクロールする。[loop]は縦並びの端で上下キーを押した場合に反対側の端へ移る。[itemGravity]は項目の文字の位置。縦並びでは[gapAfter]の位置の項目の下を広げ、続く項目と分ける。[note]は項目の下に出す補足 */
 fun Context.showMenu(
     title: String?,
     items: List<Pair<CharSequence, (() -> Unit)?>>,
     message: CharSequence? = null,
+    note: CharSequence? = null,
     focus: Int = 0,
     horizontal: Boolean = message != null,
     widthDp: Int = if (message == null) 280 else 560,
@@ -233,6 +240,7 @@ fun Context.showMenu(
             content?.let { addView(it) }
         }
         addView(list)
+        note?.let { addView(noteLabel(it), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { setMargins(dp(12), 0, dp(12), 0) }) }
     }
     val select = if (items.count { it.second != null } + (if (adjust != null) 1 else 0) < 2) {
         null
@@ -374,14 +382,7 @@ fun Context.showSettings(title: String, button: String?, rows: List<SettingRow>,
         view.setOnClickListener { if (onEnter(i)) dialog.dismiss() }
         list.addView(view, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(if (i == gapAfter) 12 else 3) })
     }
-    note?.let {
-        list.addView(
-            label(14f).apply {
-                text = it
-                setPadding(dp(4), dp(6), dp(4), 0)
-            }
-        )
-    }
+    note?.let { list.addView(noteLabel(it)) }
     refresh()
     dialog.show()
     views.firstOrNull()?.requestFocus()

@@ -23,7 +23,8 @@ fun Context.showReserveEdit(r: Reserve, rule: Rule?, worker: Worker, run: (() ->
         return showMenu(
             "予約修正",
             listOf(skipItem(r, run)),
-            message = TextUtils.concat(reserveSummary(r, type), "\n条件の変更と停止は、EPGStationのWeb画面で行ってください。"),
+            message = reserveSummary(r, type),
+            note = "●条件の変更と停止は、EPGStationのWeb画面で行ってください。",
             horizontal = false
         )
     }
