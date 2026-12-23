@@ -38,6 +38,9 @@
             android:name=".live.LiveActivity"
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout" />
         <activity
+            android:name=".live.NvramActivity"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout" />
+        <activity
             android:name=".recorded.PlaybackActivity"
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout" />
     </application>

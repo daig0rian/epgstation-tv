@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="ja">
+<meta charset="utf-8">
+<!-- NVRAMの編集。NvramActivity.ktのWebViewで動作する。web-bmlはNVRAMをlocalStorageに「nvram_」で始まるキーとBase64の値で保存する -->
+<style>
+    html,
+    body {
+        margin: 0;
+        height: 100%;
+        background: transparent;
+        color: #000;
+        font: 16px sans-serif;
+    }
+
+    body {
+        display: flex;
+        box-sizing: border-box;
+        padding: 8px 0;
+        gap: 24px;
+    }
+
+    #list {
+        width: 240px;
+        overflow-y: auto;
+    }
+
+    #list div {
+        padding: 6px 8px;
+        margin-bottom: 4px;
+        border: 1px solid #9ca1a6;
+        border-radius: 4px;
+        background: #edeeef;
+        font-size: 13px;
+        word-break: break-all;
+    }
+
+    #pane {
+        flex: 1;
+        overflow: hidden;
+    }
+
+    #panel {
+        display: inline-block;
+        border: 2px solid #5f6368;
+        border-radius: 4px;
+        background: linear-gradient(#f7f8f9, #d8dbde);
+    }
+
+    #title {
+        padding: 6px 12px;
+        background: linear-gradient(#6a6e73, #4e5257);
+        color: #fff;
+    }
+
+    #title .caption {
+        display: inline;
+        margin-left: 12px;
+        color: #d8dbde;
+    }
+
+    /* 罫線を途切れさせないよう、列の間隔はcolumn-gapではなくセルの余白で取る */
+    #table {
+        display: grid;
+        grid-template-columns: auto auto auto;
+        padding: 8px 6px;
+        font: 15px monospace;
+        white-space: pre;
+    }
+
+    #table>div {
+        padding: 4px 6px 0;
+    }
+
+    #table .head {
+        padding: 0 6px 2px;
+        border-bottom: 1px solid #9ca1a6;
+    }
+
+    #table .text {
+        border-left: 1px solid #9ca1a6;
+        padding-left: 12px;
+    }
+
+    #table span {
+        padding: 0 2px;
+        border-radius: 3px;
+    }
+
+    #table .text span {
+        padding: 0;
+        border-radius: 0;
+    }
+
+    #list div.cursor,
+    #table span.cursor {
+        background: #f5c342;
+    }
+
+    #list div.selected {
+        background: #d8dbde;
+    }
+
+    #table span.editing {
+        background: #2c64b4;
+        color: #fff;
+    }
+
+    #table b {
+        font-weight: inherit;
+    }
+
+    #table b.digit {
+        background: #f5c342;
+        color: #000;
+    }
+
+    .changed {
+        color: #d2382c;
+        font-weight: bold;
+    }
+
+    .addr {
+        color: #7b8085;
+    }
+
+    .removed {
+        text-decoration: line-through;
+        color: #7b8085;
+    }
+
+    .caption {
+        display: block;
+        font-size: 12px;
+        color: #5f6368;
+    }
+</style>
+<div id="list"></div>
+<div id="pane">
+    <div id="panel">
+        <div id="title"></div>
+        <div id="table"></div>
+    </div>
+</div>
+<script>
+    const PREFIX = "nvram_";
+    const COLUMNS = 16;
+    const ROWS = 20;
+    /** original_network_idから局名。NvramActivity.ktがURLの#に渡す */
+    const STATIONS = JSON.parse(decodeURIComponent(location.hash.slice(1)) || "{}");
+
+    /** secureの領域は「サービスID,Base64」で保存される */
+    const load = (key) => {
+        const raw = localStorage.getItem(key);
+        const comma = raw.indexOf(",");
+        const head = comma < 0 ? "" : raw.slice(0, comma + 1);
+        return { key, head, bytes: Uint8Array.from(atob(raw.slice(comma + 1)), (c) => c.charCodeAt(0)), ...describe(key) };
+    };
+    const encode = (bytes) => btoa(String.fromCharCode(...bytes));
+
+    /** affiliation_idから系列名。ARIB TR-B14 第七編 表9-4は系列を代表する局を挙げる */
+    const AFFILIATIONS = ["NHK総合", "NHK Eテレ", "日本テレビ系", "TBS系", "フジテレビ系", "テレビ朝日系", "テレビ東京系", "サンテレビ"];
+
+    /** 文書が読み書きに使うURI（ARIB TR-B14 第三編）と、領域を使う系列・局 */
+    const describe = (key) => {
+        const p = new URLSearchParams(key.slice(PREFIX.length));
+        const hex = (name, digits) => {
+            const value = p.get(name);
+            return value === "null" ? "??" : Number(value).toString(16).toUpperCase().padStart(digits, "0");
+        };
+        const prefix = p.get("prefix");
+        const scheme = p.get("secure") ? "nvrams://" : "nvram://";
+        if (!p.has("block")) return { uri: scheme + prefix, owner: "" };
+        const ids = prefix === "group" ? `${hex("affiliation_id", 2)};` :
+            prefix === "Cprogroup" ? `${hex("affiliation_id", 2)};${hex("original_network_id", 4)};` : "";
+        const affiliation = p.has("affiliation_id") ? AFFILIATIONS[p.get("affiliation_id")] ?? `系列 ${hex("affiliation_id", 2)}` : null;
+        // local・local_webのURIはoriginal_network_idを省くが、領域は局ごとに分かれる
+        const station = p.has("original_network_id") ? STATIONS[p.get("original_network_id")] ?? `局 ${hex("original_network_id", 4)}` : null;
+        return { uri: `${scheme}${ids}${prefix}/${p.get("block")}`, owner: [affiliation, station].filter(Boolean).join(" ") };
+    };
+
+    let entries = [];
+    /** 書き込み前の値。entriesのキーごと */
+    let edited = new Map();
+    /** 書き込み時に消すキー */
+    let removed = new Set();
+    let zone = "list";
+    let entry = 0, offset = 0;
+    let editing = null;
+
+    const reload = () => {
+        entries = Object.keys(localStorage).filter((k) => k.startsWith(PREFIX)).map(load)
+            .sort((a, b) => `${a.uri} ${a.owner}`.localeCompare(`${b.uri} ${b.owner}`, undefined, { numeric: true }));
+        edited = new Map();
+        removed = new Set();
+        entry = Math.min(entry, Math.max(entries.length - 1, 0));
+        offset = 0;
+        if (!current()?.bytes.length) zone = "list";
+    };
+    const current = () => entries[entry];
+    const bytesOf = (e) => edited.get(e.key) ?? e.bytes;
+    const pending = () => new Set([...edited.keys(), ...removed]).size;
+
+    const render = () => {
+        document.getElementById("list").innerHTML = entries.length === 0 ? "<div>保存データなし</div>" :
+            entries.map((e, i) => {
+                const cls = [i === entry ? (zone === "list" ? "cursor" : "selected") : "", removed.has(e.key) ? "removed" : ""].join(" ");
+                const caption = [e.owner, `${e.bytes.length}バイト`].filter(Boolean).join("　");
+                return `<div class="${cls}"><span class="${edited.has(e.key) ? "changed" : ""}">${e.uri}</span><span class="caption">${caption}</span></div>`;
+            }).join("");
+        document.querySelector("#list .cursor, #list .selected")?.scrollIntoView({ block: "nearest" });
+        app.setState(editing ? "editing" : zone, pending());
+        const e = current();
+        document.getElementById("panel").style.display = e ? "" : "none";
+        if (!e) return;
+        document.getElementById("title").innerHTML = `${e.uri}<span class="caption">${e.owner}</span>`;
+        const bytes = bytesOf(e);
+        const top = Math.max(0, Math.floor(offset / COLUMNS) - ROWS + 1) * COLUMNS;
+        const hex2 = (n) => n.toString(16).toUpperCase().padStart(2, "0");
+        const columns = [...Array(COLUMNS).keys()];
+        let addrs = "", hexes = "", texts = "";
+        for (let row = top; row < Math.min(bytes.length, top + ROWS * COLUMNS); row += COLUMNS) {
+            addrs += `<span class="addr">${hex2(row >> 8)}${hex2(row & 0xff)}</span>\n`;
+            for (let i = row; i < Math.min(bytes.length, row + COLUMNS); i++) {
+                const value = i === offset && editing ? editing.value : bytes[i];
+                const cls = [zone === "hex" && i === offset ? (editing ? "editing" : "cursor") : "", value !== e.bytes[i] ? "changed" : ""].join(" ");
+                const digits = i === offset && editing ? [...hex2(value)].map((c, d) => `<b class="${d === editing.digit ? "digit" : ""}">${c}</b>`).join("") : hex2(value);
+                hexes += `<span class="${cls}">${digits}</span>`;
+                // 文字の列はASCIIの表示できる文字だけを出す
+                const char = value >= 0x20 && value < 0x7f ? String.fromCharCode(value).replace("&", "&amp;").replace("<", "&lt;") : ".";
+                texts += `<span class="${cls}">${char}</span>`;
+            }
+            hexes += "\n";
+            texts += "\n";
+        }
+        document.getElementById("table").innerHTML =
+            `<div class="head"></div><div class="head">${columns.map((i) => `<span class="addr">${hex2(i)}</span>`).join("")}</div>` +
+            `<div class="head text addr">${columns.map((i) => i.toString(16).toUpperCase()).join("")}</div>` +
+            `<div>${addrs.trimEnd()}</div><div>${hexes.trimEnd()}</div><div class="text">${texts.trimEnd()}</div>`;
+    };
+
+    const nibble = (value, shift, delta) => (value & ~(0xF << shift)) | ((((value >> shift) + delta) & 0xF) << shift);
+
+    const keys = {
+        list: {
+            ArrowUp: () => { entry = Math.max(0, entry - 1); offset = 0; },
+            ArrowDown: () => { entry = Math.min(entries.length - 1, entry + 1); offset = 0; },
+            ArrowRight: () => { if (current()?.bytes.length) zone = "hex"; },
+            Enter: () => { if (current()?.bytes.length) zone = "hex"; },
+        },
+        hex: {
+            ArrowUp: () => { if (offset >= COLUMNS) offset -= COLUMNS; },
+            ArrowDown: () => { offset = Math.min(bytesOf(current()).length - 1, offset + COLUMNS); },
+            // 行の端では次の行へ進まない。左端の左は一覧へ戻る
+            ArrowLeft: () => { if (offset % COLUMNS > 0) offset--; else zone = "list"; },
+            ArrowRight: () => { if (offset % COLUMNS < COLUMNS - 1) offset = Math.min(bytesOf(current()).length - 1, offset + 1); },
+            Enter: () => { editing = { value: bytesOf(current())[offset], digit: 0 }; },
+        },
+        editing: {
+            // 暗証番号の入力と同じく、左右で桁を選び、上下でその桁の値を変える。digitは0が上位
+            ArrowUp: () => { editing.value = nibble(editing.value, 4 - editing.digit * 4, 1); },
+            ArrowDown: () => { editing.value = nibble(editing.value, 4 - editing.digit * 4, -1); },
+            ArrowLeft: () => { editing.digit = 0; },
+            ArrowRight: () => { editing.digit = 1; },
+            Enter: () => {
+                const e = current();
+                const bytes = Uint8Array.from(bytesOf(e));
+                bytes[offset] = editing.value;
+                if (bytes.every((b, i) => b === e.bytes[i])) edited.delete(e.key); else edited.set(e.key, bytes);
+                editing = null;
+            },
+        },
+    };
+
+    document.addEventListener("keydown", (event) => {
+        const action = keys[editing ? "editing" : zone][event.key];
+        if (!action) return;
+        event.preventDefault();
+        action();
+        render();
+    });
+
+    // 以下はNvramActivity.ktが呼ぶ
+
+    /** 0は処理済み、1は画面を閉じる、2は書き込んでいない変更がある */
+    window.back = () => {
+        if (editing) editing = null;
+        else if (zone !== "list") zone = "list";
+        else return pending() ? 2 : 1;
+        render();
+        return 0;
+    };
+
+    /** サブメニューに出す状態。編集中はサブメニューを出さない */
+    window.menuState = () => ({ open: !editing, pending: pending(), entry: current() != null, removed: removed.has(current()?.key) });
+
+    window.write = () => {
+        for (const e of entries) if (edited.has(e.key)) localStorage.setItem(e.key, e.head + encode(edited.get(e.key)));
+        for (const key of removed) localStorage.removeItem(key);
+        reload();
+        render();
+    };
+
+    window.revert = () => {
+        reload();
+        render();
+    };
+
+    window.toggleRemove = () => {
+        const key = current().key;
+        if (!removed.delete(key)) removed.add(key);
+        render();
+    };
+
+    reload();
+    render();
+</script>
+
+</html>

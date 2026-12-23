@@ -183,7 +183,7 @@ class BmlView(context: Context, zipCode: String, private val listener: Listener)
 
     companion object {
         private const val TAG = "Bml"
-        private const val ORIGIN = "https://bml.invalid"
+        const val ORIGIN = "https://bml.invalid"
         private const val BATCH_BYTES = 188 * 32
         private const val QUEUE_BATCHES = 512
         private val END = ByteArray(0)

@@ -15,6 +15,7 @@ import androidx.appcompat.app.AppCompatActivity
 import com.njm2360.epgstationtv.data.*
 import com.njm2360.epgstationtv.epg.EpgActivity
 import com.njm2360.epgstationtv.live.LiveActivity
+import com.njm2360.epgstationtv.live.NvramActivity
 import com.njm2360.epgstationtv.recorded.RecordedListActivity
 import com.njm2360.epgstationtv.reserve.ReserveListActivity
 import com.njm2360.epgstationtv.ui.*
@@ -33,6 +34,9 @@ class HomeActivity : AppCompatActivity() {
     private val repeatThrottle = KeyRepeatThrottle()
     private var waitingRelease: Release? = null
     private val store by lazy { ViewingStore(this) }
+
+    /** 直前に押したキー。[NVRAM_COMMAND]と比べる */
+    private val typed = ArrayDeque<Int>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -100,6 +104,13 @@ class HomeActivity : AppCompatActivity() {
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event)
         if (!repeatThrottle.accept(event)) return true
+        typed.addLast(if (event.keyCode == KeyEvent.KEYCODE_ENTER) KeyEvent.KEYCODE_DPAD_CENTER else event.keyCode)
+        if (typed.size > NVRAM_COMMAND.size) typed.removeFirst()
+        if (typed == NVRAM_COMMAND) {
+            typed.clear()
+            startActivity(Intent(this, NvramActivity::class.java))
+            return true
+        }
         when (event.keyCode) {
             KeyEvent.KEYCODE_DPAD_LEFT -> if (cursor > 0) cursor-- else return true
 
@@ -235,5 +246,12 @@ class HomeActivity : AppCompatActivity() {
 
     private companion object {
         const val TAG = "Settings"
+
+        /** NVRAM編集を開く隠しコマンド */
+        val NVRAM_COMMAND = listOf(
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_DOWN,
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
+            KeyEvent.KEYCODE_DPAD_CENTER
+        )
     }
 }
