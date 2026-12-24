@@ -1,6 +1,6 @@
-// 自家版を、本家と別のアプリID・名前・アイコン・署名鍵で作る。本家の版と並べて入れられる
+// 自家版を、フォーク元と別のアプリID・名前・アイコン・署名鍵で作る。フォーク元の版と並べて入れられる
 // 使い方: 作るコミットに v0.7.0-home.1 の形のタグを付けてから、./gradlew assembleRelease -I home/home.gradle
-// タグの 0.7.0 は土台にした本家のバージョン、最後の数字は自家版の番号（1〜99）
+// タグの 0.7.0 は土台にしたフォーク元のバージョン、最後の数字は自家版の番号（1〜99）
 // 署名鍵はリポジトリに入れない。ホームフォルダの signing/epgstation-tv-home/ に置く
 allprojects {
     plugins.withId("com.android.application") {
@@ -26,7 +26,7 @@ allprojects {
         if (!keyFile.exists()) throw new GradleException("自家版の署名鍵がありません: $keyDir")
         keyFile.withInputStream { key.load(it) }
 
-        // 本家のbuild.gradle.ktsが後から決める値を替えるので、読み終えた後に入れる
+        // フォーク元のbuild.gradle.ktsが後から決める値を替えるので、読み終えた後に入れる
         extensions.getByName("androidComponents").finalizeDsl { android ->
             android.defaultConfig.applicationId = "com.daigorian.epgstationtv"
             android.defaultConfig.versionName = name
