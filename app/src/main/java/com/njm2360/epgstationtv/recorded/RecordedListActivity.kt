@@ -338,8 +338,10 @@ class RecordedListActivity : AppCompatActivity() {
     private fun play(r: Recorded, fromStart: Boolean, series: List<Recorded> = if (groupRuleId == null) emptyList() else group.rows.map { it.shown }) {
         if (r.videoFileId == null) return
         val nextIds = series.dropWhile { it.id != r.id }.drop(1).filter { it.videoFileId != null }.map { it.id }
-        playing = true
-        PlaybackActivity.start(this, r, fromStart, nextIds)
+        chooseVideoFile(r) { file ->
+            playing = true
+            PlaybackActivity.start(this, r, fromStart, nextIds, file)
+        }
     }
 
     private fun toggleSelection(row: Row) {
@@ -409,7 +411,7 @@ class RecordedListActivity : AppCompatActivity() {
         add(label(17f).apply { text = if (r == null) "${programs.size}個の番組を消去しますか？" else "消去してもよろしいですか？" }, if (r == null) 0 else 18)
         if (isPartial) add(label(16f, BAND_COLOR).apply { text = "プロテクト中と録画中の番組は消去しません" }, 6)
         available?.let { bytes ->
-            add(label(16f, BAND_COLOR).apply { text = "消去後の空き時間 ${formatRecordable(bytes + programs.sumOf { it.videoSize })}" }, 6)
+            add(label(16f, BAND_COLOR).apply { text = "消去後の空き時間 ${formatRecordable(bytes + programs.sumOf { r -> r.videoFiles.sumOf { it.size } })}" }, 6)
         }
         showMenu("番組消去", listOf("消去" to { delete(programs) }, "キャンセル" to {}), focus = 1, horizontal = true, widthDp = 560, content = content)
     }

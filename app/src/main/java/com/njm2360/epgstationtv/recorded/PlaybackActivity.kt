@@ -25,6 +25,7 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.njm2360.epgstationtv.data.*
 import com.njm2360.epgstationtv.player.BroadcastTsExtractorsFactory
@@ -38,6 +39,10 @@ class PlaybackActivity : PlayerActivity() {
     private val worker = Worker(this, TAG)
     private var recordedId = 0
     private var videoId = 0
+    private var isTs = true
+
+    /** 視聴位置を保存するID。エンコード済みのファイルはCMを除いて長さが違うことがあるので、TSと分ける。負の値は録画のIDと重ならない */
+    private val positionId get() = if (isTs) recordedId else -videoId
 
     /** 読み込みのスレッドからも読む */
     @Volatile private var recording = false
@@ -55,6 +60,9 @@ class PlaybackActivity : PlayerActivity() {
     /** 正は早送り、負は早戻しの段。0は通常再生 */
     private var trickLevel = 0
     private var stepAt = 0L
+
+    /** シークを繰り返す段での目標の位置 */
+    private var stepPosition = 0L
 
     /** 通常再生の速度。早送り・早戻しの後もこの速度に戻す */
     private var speed = NORMAL_SPEED
@@ -79,6 +87,7 @@ class PlaybackActivity : PlayerActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         recordedId = intent.getIntExtra(EXTRA_RECORDED_ID, 0)
         videoId = intent.getIntExtra(EXTRA_VIDEO_ID, 0)
+        isTs = intent.getBooleanExtra(EXTRA_IS_TS, true)
         recording = intent.getBooleanExtra(EXTRA_RECORDING, false)
         nextIds = intent.getIntArrayExtra(EXTRA_NEXT_IDS)!!.toList()
         super.onCreate(savedInstanceState)
@@ -113,8 +122,9 @@ class PlaybackActivity : PlayerActivity() {
             }
         })
 
-        val start = if (intent.getBooleanExtra(EXTRA_FROM_START, false)) 0 else store.position(recordedId)
-        Log.i(TAG, "play recorded=$recordedId start=${formatDuration(start)} recording=$recording")
+        val start = if (intent.getBooleanExtra(EXTRA_FROM_START, false)) 0 else store.position(positionId)
+        Log.i(TAG, "play recorded=$recordedId video=$videoId ts=$isTs start=${formatDuration(start)} recording=$recording")
+        if (!isTs) playerView.setUpEncodedCaptions()
         player.setMediaItem(MediaItem.fromUri(Api.videoUrl(videoId)), start)
         player.prepare()
         player.playWhenReady = true
@@ -155,12 +165,12 @@ class PlaybackActivity : PlayerActivity() {
         if (ended) return
         Log.i(TAG, "ended next=${next?.id}")
         ended = true
-        store.clearPosition(recordedId)
+        store.clearPosition(positionId)
         store.setWatched(recordedId)
         next?.let {
             // この画面のonDestroyは次の画面が再生を始めた後になるので、デコーダを先に解放する
             player.stop()
-            start(this, it, fromStart = false, nextIds.drop(1))
+            start(this, it, fromStart = false, nextIds.drop(1), it.videoFiles.like(intent.getStringExtra(EXTRA_FILE_NAME)))
         }
         finish()
     }
@@ -168,7 +178,7 @@ class PlaybackActivity : PlayerActivity() {
     // OkHttpを使う理由とRangeの区切り方はChunkedRangeDataSourceを参照
     override fun mediaSourceFactory() = DefaultMediaSourceFactory(
         ChunkedRangeDataSource.Factory(OkHttpDataSource.Factory(Api.http)) { recording },
-        BroadcastTsExtractorsFactory(recording)
+        if (isTs) BroadcastTsExtractorsFactory(recording) else EncodedExtractorsFactory()
     )
 
     private val repeatThrottle = KeyRepeatThrottle()
@@ -302,7 +312,18 @@ class PlaybackActivity : PlayerActivity() {
         // 音声トラックを止める。音量0だけだとAACデコーダが再生クロックを進めるので、速度が上がらない
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, level != 0).build()
+        // エンコード済みのファイルはキーフレームの間隔が約10秒と長く、正確な位置のコマを出すと時間がかかる。最も近いキーフレームにすると、元のコマに戻って止まって見えることがある
+        if (!isTs) {
+            player.setSeekParameters(
+                when {
+                    !isStepping() -> SeekParameters.EXACT
+                    level > 0 -> SeekParameters.NEXT_SYNC
+                    else -> SeekParameters.PREVIOUS_SYNC
+                }
+            )
+        }
         if (isStepping()) {
+            stepPosition = player.currentPosition
             player.playbackParameters = PlaybackParameters.DEFAULT
             player.playWhenReady = false
             stepAt = SystemClock.elapsedRealtime() - FRAME_INTERVAL_MS
@@ -318,7 +339,9 @@ class PlaybackActivity : PlayerActivity() {
     private val step: Runnable = Runnable {
         val now = SystemClock.elapsedRealtime()
         val limit = seekLimit()
-        val target = (player.currentPosition + (trickRate() * (now - stepAt)).toLong()).coerceIn(0, limit)
+        // キーフレームに移動すると実際の位置が目標とずれ、そこから進めると同じキーフレームに戻り続けるので、目標の位置から進める
+        val target = (stepPosition + (trickRate() * (now - stepAt)).toLong()).coerceIn(0, limit)
+        stepPosition = target
         stepAt = now
         player.seekTo(target)
         // 最初のコマが出ない場合に止まらないよう、一定時間で次のシークを出す
@@ -408,7 +431,7 @@ class PlaybackActivity : PlayerActivity() {
         if (!ended) {
             val position = player.currentPosition
             Log.i(TAG, "stop at ${formatDuration(position)}")
-            store.savePosition(recordedId, position)
+            store.savePosition(positionId, position)
             if (position >= WATCHED_MS) store.setWatched(recordedId)
         }
         super.onStop()
@@ -418,6 +441,8 @@ class PlaybackActivity : PlayerActivity() {
         private const val TAG = "Playback"
         private const val EXTRA_RECORDED_ID = "recorded_id"
         private const val EXTRA_VIDEO_ID = "video_id"
+        private const val EXTRA_FILE_NAME = "file_name"
+        private const val EXTRA_IS_TS = "is_ts"
         private const val EXTRA_NAME = "name"
         private const val EXTRA_FROM_START = "from_start"
         private const val EXTRA_RECORDING = "recording"
@@ -446,11 +471,13 @@ class PlaybackActivity : PlayerActivity() {
         private const val LATEST_MARGIN_MS = 5_000L
 
         /** [nextIds]は続けて再生する番組のID */
-        fun start(activity: Activity, recorded: Recorded, fromStart: Boolean, nextIds: List<Int>) = start(
+        fun start(activity: Activity, recorded: Recorded, fromStart: Boolean, nextIds: List<Int>, file: VideoFile?) = start(
             activity,
             Intent(activity, PlaybackActivity::class.java)
                 .putExtra(EXTRA_RECORDED_ID, recorded.id)
-                .putExtra(EXTRA_VIDEO_ID, recorded.videoFileId)
+                .putExtra(EXTRA_VIDEO_ID, file?.id)
+                .putExtra(EXTRA_FILE_NAME, file?.name)
+                .putExtra(EXTRA_IS_TS, file?.isTs ?: true)
                 .putExtra(EXTRA_NAME, recorded.name)
                 .putExtra(EXTRA_FROM_START, fromStart)
                 .putExtra(EXTRA_RECORDING, recorded.isRecording)
