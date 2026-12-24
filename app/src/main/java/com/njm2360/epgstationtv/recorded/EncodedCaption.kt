@@ -39,7 +39,7 @@ fun PlayerView.setUpEncodedCaptions() {
     })
 }
 
-/** mp4の字幕（tx3g）を、放送の字幕と同じ書体・大きさ・背景で描く。ほかの形式の字幕はそのまま渡す */
+/** tx3g形式の字幕を、放送の字幕と同じ書体・大きさ・背景で描く。ほかの形式の字幕はそのまま渡す */
 @OptIn(UnstableApi::class)
 class EncodedCaptionParserFactory : SubtitleParser.Factory {
     private val base = DefaultSubtitleParserFactory()
@@ -68,7 +68,7 @@ private class EncodedCaptionParser(private val parser: SubtitleParser) : Subtitl
 
     override fun getCueReplacementBehavior() = parser.cueReplacementBehavior
 
-    /** 位置の情報は無いので、各行を中央に寄せ、放送の字幕の一番下の行と同じ高さから上に積む */
+    /** rigaya版Amatsukazeで作ったmp4の字幕には位置の情報が無いので、各行を中央に寄せ、放送の字幕の一番下の行と同じ高さから上に積む */
     private fun toAribCaption(text: CharSequence, timeUs: Long): AribCaption {
         val lines = splitLines(text)
         val regions = lines.mapIndexed { i, line ->
