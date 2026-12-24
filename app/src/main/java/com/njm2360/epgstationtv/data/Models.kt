@@ -18,6 +18,7 @@ class Recorded(
     val thumbnailId: Int?,
     val videoFileId: Int?,
     val videoSize: Long,
+    val videoFiles: List<VideoFile>,
 ) {
     val isDeletable get() = !isProtected && !isRecording
     val isFinalEpisode get() = "[終]" in name

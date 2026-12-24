@@ -342,9 +342,7 @@ object Api {
 
     private fun parseRecorded(o: JSONObject): Recorded {
         val thumbnails = o.optJSONArray("thumbnails")
-        val videoFiles = o.optJSONArray("videoFiles") ?: JSONArray()
-        val ts = (0 until videoFiles.length()).map { videoFiles.getJSONObject(it) }
-            .firstOrNull { it.getString("type") == "ts" }
+        val videoFiles = parseVideoFiles(o)
         return Recorded(
             id = o.getInt("id"),
             channelId = o.getLong("channelId"),
@@ -358,8 +356,9 @@ object Api {
             isRecording = o.getBoolean("isRecording"),
             isProtected = o.getBoolean("isProtected"),
             thumbnailId = if (thumbnails != null && thumbnails.length() > 0) thumbnails.getInt(0) else null,
-            videoFileId = ts?.getInt("id"),
-            videoSize = ts?.optLong("size") ?: 0,
+            videoFileId = videoFiles.default?.id,
+            videoSize = videoFiles.firstOrNull { it.isTs }?.size ?: 0,
+            videoFiles = videoFiles,
         )
     }
 
