@@ -7,6 +7,8 @@ import androidx.annotation.OptIn
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
 import androidx.media3.common.text.Cue
 import androidx.media3.common.util.Consumer
 import androidx.media3.common.util.UnstableApi
@@ -29,6 +31,13 @@ fun PlayerView.setUpEncodedCaptions() {
     // TSと違い、シークのたびに移動先の字幕が映像より先に出る。映像が止まったまま字幕だけが切り替わらないように、再生が動き出すまで隠す
     subtitleView?.alpha = 0f
     player.addListener(object : Player.Listener {
+        // 文字の字幕では、放送局が独自に作った記号が「□」になる。画像の字幕があれば、そちらを選ぶ
+        override fun onTracksChanged(tracks: Tracks) {
+            val image = tracks.groups.firstOrNull { it.getTrackFormat(0).codecs == MimeTypes.APPLICATION_PGS } ?: return
+            player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                .setOverrideForType(TrackSelectionOverride(image.mediaTrackGroup, 0)).build()
+        }
+
         override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
             if (reason == Player.DISCONTINUITY_REASON_SEEK) subtitleView?.alpha = 0f
         }
@@ -39,7 +48,7 @@ fun PlayerView.setUpEncodedCaptions() {
     })
 }
 
-/** tx3g形式の字幕を、放送の字幕と同じ書体・大きさ・背景で描く。ほかの形式の字幕はそのまま渡す */
+/** tx3g形式の字幕を、放送の字幕と同じ書体・大きさ・背景で描く。PGSは専用のパーサーで読み、ほかの形式の字幕はそのまま渡す */
 @OptIn(UnstableApi::class)
 class EncodedCaptionParserFactory : SubtitleParser.Factory {
     private val base = DefaultSubtitleParserFactory()
@@ -48,9 +57,10 @@ class EncodedCaptionParserFactory : SubtitleParser.Factory {
 
     override fun getCueReplacementBehavior(format: Format) = base.getCueReplacementBehavior(format)
 
-    override fun create(format: Format): SubtitleParser {
-        val parser = base.create(format)
-        return if (format.sampleMimeType == MimeTypes.APPLICATION_TX3G) EncodedCaptionParser(parser) else parser
+    override fun create(format: Format): SubtitleParser = when (format.sampleMimeType) {
+        MimeTypes.APPLICATION_TX3G -> EncodedCaptionParser(base.create(format))
+        MimeTypes.APPLICATION_PGS -> PgsCaptionParser()
+        else -> base.create(format)
     }
 }
 
