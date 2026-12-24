@@ -1,4 +1,4 @@
-# 本家のアイコンに帯を付けて、自家版のアイコンを作る。リポジトリの直下で実行する:
+# フォーク元のアイコンに帯を付けて、自家版のアイコンを作る。リポジトリの直下で実行する:
 # uv run --no-project --with pillow -- python -I home/icon.py
 from PIL import Image, ImageDraw, ImageFont
 
