@@ -33,7 +33,6 @@ jobs:
       - name: Build
         env:
           HOME_KEYSTORE_BASE64: ${{ secrets.HOME_KEYSTORE_BASE64 }}
-          HOME_KEY_ALIAS: ${{ secrets.HOME_KEY_ALIAS }}
           HOME_STORE_PASSWORD: ${{ secrets.HOME_STORE_PASSWORD }}
         run: |
           if [ -z "$HOME_KEYSTORE_BASE64" ]; then
@@ -43,7 +42,7 @@ jobs:
           key_dir="$HOME/signing/epgstation-tv-home"
           mkdir -p "$key_dir"
           echo "$HOME_KEYSTORE_BASE64" | base64 -d > "$key_dir/release.keystore"
-          printf 'keyAlias=%s\nstorePassword=%s\n' "$HOME_KEY_ALIAS" "$HOME_STORE_PASSWORD" > "$key_dir/signing.properties"
+          printf 'keyAlias=home\nstorePassword=%s\n' "$HOME_STORE_PASSWORD" > "$key_dir/signing.properties"
           ./gradlew assembleRelease -I home/home.gradle
 
       - name: Draft
