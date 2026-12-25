@@ -39,7 +39,7 @@ import kotlin.math.min
  * 字幕文を1枚のビットマップに描き、映像の枠に重ねるCueにする
  *
  * 描き方はlibaribcaptionのregion_renderer.cpp・text_renderer_freetype.cpp・drcs_renderer.cppに合わせる。太字・斜体・点滅はlibaribcaptionと同じく描き分けない
- * 地デジの映像は16:9で表示するので、Fire TVの画面と同じ1920×1080の枠に描く。SubtitleViewは映像の枠に合わせてCueを拡大縮小する
+ * 地デジの映像は16:9で表示するので、画面と同じ1920×1080の枠に描く。SubtitleViewは映像の枠に合わせてCueを拡大縮小する
  */
 @OptIn(UnstableApi::class)
 class AribCaptionRenderer {

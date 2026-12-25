@@ -82,7 +82,7 @@ class KeyGuide(context: Context, keys: KeyEntries) : LinearLayout(context) {
     }
 }
 
-/** Fire TVリモコンのキーの図柄 */
+/** リモコンのキーの図柄 */
 private class KeyIcon(context: Context, private val key: Key) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val path = Path()

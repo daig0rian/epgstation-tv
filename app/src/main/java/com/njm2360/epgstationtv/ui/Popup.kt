@@ -389,7 +389,7 @@ fun Context.showSettings(title: String, button: String?, rows: List<SettingRow>,
     return refresh
 }
 
-/** 決定でFire TVの画面キーボードを開き、完了で[onDone]に入力を渡す */
+/** 決定で画面キーボードを開き、完了で[onDone]に入力を渡す */
 fun Context.showInput(
     title: String,
     initial: String,

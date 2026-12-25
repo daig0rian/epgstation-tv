@@ -98,7 +98,7 @@ class HomeActivity : AppCompatActivity() {
         // 許可の無いままインストールすると、Fire OSは許可の設定に案内するが、戻った後にインストールを続けない。許可を先に求める
         if (!packageManager.canRequestPackageInstalls()) {
             waitingRelease = release
-            toast("開発者オプションの「未知のアプリをインストール」でEPGStation TVをオンにしてください")
+            toast("EPGStation TVのアプリのインストールを許可してください")
             startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
             return
         }
