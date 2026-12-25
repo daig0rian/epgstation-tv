@@ -42,11 +42,12 @@
 
 ## 動作環境
 
-EPGStation v2と、Fire OS 7（Android 9）以降のFire TV、Android 9以降のAndroid TVで動作します。動作を確認した機種は次のとおりです。
+EPGStation v2と、Fire OS 6（Android 7.1）以降のFire TV、Android 7.1以降のAndroid TVで動作します。動作を確認した機種は次のとおりです。
 
 | 機種 | OS |
 | --- | --- |
 | Fire TV Stick 4K Max（第1世代） | Fire OS 7（Android 9） |
+| Fire TV Stick 4K（第1世代） | Fire OS 6（Android 7.1） |
 | Fire TV Stick（第3世代） | Fire OS 7（Android 9） |
 | Google TV Streamer | Android 14 |
 | BRAVIA 4K UR3 | Android 10 |
