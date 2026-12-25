@@ -238,7 +238,7 @@ class AribCaptionRenderer {
         // 既定の書体（Roboto）にもある記号（…や“”）は欧文の字形になる。fonts.xmlで日本語に割り当てられたNoto Sans CJKの0番を先に使う
         // ファイルから作った書体でも、字形の無い文字はシステムの代替フォントで描かれる
         private val TYPEFACE = File("/system/fonts/NotoSansCJK-Regular.ttc").takeIf { it.exists() }
-            ?.let { Typeface.Builder(it).setTtcIndex(0).build() } ?: Typeface.DEFAULT
+            ?.let { Typeface.createFromFile(it) } ?: Typeface.DEFAULT
 
         private const val FRAME_WIDTH = 1920
         private const val FRAME_HEIGHT = 1080

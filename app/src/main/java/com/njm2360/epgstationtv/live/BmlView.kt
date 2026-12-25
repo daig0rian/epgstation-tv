@@ -13,6 +13,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.annotation.RequiresApi
 import java.io.FileNotFoundException
 import java.io.InputStream
 import java.util.concurrent.ArrayBlockingQueue
@@ -132,7 +133,8 @@ class BmlView(context: Context, zipCode: String, private val listener: Listener)
             }
         }
 
-        /** falseを返すとアプリも終了する */
+        /** falseを返すとアプリも終了する。Android 8以降だけが呼ぶ */
+        @RequiresApi(26)
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
             Log.w(TAG, "render process gone crashed=${detail.didCrash()}")
             if (!destroyed) listener.onUnavailable()

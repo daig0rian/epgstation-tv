@@ -9,6 +9,7 @@ import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
+import android.os.Build
 import android.text.TextUtils
 import android.view.Choreographer
 import android.view.Gravity
@@ -202,10 +203,15 @@ fun Context.label(sizeSp: Float, color: Int = TEXT_COLOR) = TextView(this).apply
     includeFontPadding = false
 }
 
-/** 行の送りを[pitchDp]にする。日本語のフォールバックフォントの行高で送りが広がるので、フォールバックの行高を使わない */
+/** 日本語のフォールバックフォントの行高で行が広がらないようにする。Android 8.1以前はフォールバックの行高を使わない */
+fun TextView.noFallbackLineSpacing() {
+    if (Build.VERSION.SDK_INT >= 28) isFallbackLineSpacing = false
+}
+
+/** 行の送りを[pitchDp]にする。Android 8.1以前にはsetLineHeightが無いので、同じ計算で行間を足す */
 fun TextView.linePitch(pitchDp: Int) {
-    isFallbackLineSpacing = false
-    lineHeight = context.dp(pitchDp)
+    noFallbackLineSpacing()
+    setLineSpacing((context.dp(pitchDp) - paint.getFontMetricsInt(null)).toFloat(), 1f)
 }
 
 /** 文字を横に縮めて、幅[widthPx]に収める */

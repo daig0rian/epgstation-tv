@@ -19,7 +19,7 @@ android {
 
     defaultConfig {
         applicationId = "com.njm2360.epgstationtv"
-        minSdk = 28
+        minSdk = 25
         targetSdk = 35
         versionCode = appVersionCode ?: 1
         versionName = appVersion ?: "dev"

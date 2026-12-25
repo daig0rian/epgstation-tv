@@ -3,6 +3,7 @@ package com.njm2360.epgstationtv
 import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.text.InputType
@@ -89,14 +90,17 @@ class HomeActivity : AppCompatActivity() {
         super.onResume()
         // 提供元不明アプリの設定から戻った時に更新を続ける
         val release = waitingRelease ?: return
-        if (!packageManager.canRequestPackageInstalls()) return
+        if (!canInstallPackages()) return
         waitingRelease = null
         update(release)
     }
 
+    /** Android 7.1以前は許可がアプリごとでなく、このアプリを入れた時点で提供元不明のアプリが許可されている */
+    private fun canInstallPackages() = Build.VERSION.SDK_INT < 26 || packageManager.canRequestPackageInstalls()
+
     private fun update(release: Release) {
         // 許可の無いままインストールすると、Fire OSは許可の設定に案内するが、戻った後にインストールを続けない。許可を先に求める
-        if (!packageManager.canRequestPackageInstalls()) {
+        if (!canInstallPackages()) {
             waitingRelease = release
             toast("EPGStation TVのアプリのインストールを許可してください")
             startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))

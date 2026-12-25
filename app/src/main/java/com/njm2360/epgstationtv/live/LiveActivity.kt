@@ -455,7 +455,7 @@ class LiveActivity : PlayerActivity() {
             background = rounded(BAND_COLOR, 2, ROW_LINE_COLOR)
         }
         // 番組名の文字によって高さが変わると、選局のたびに表示がずれる
-        titleText = titleLabel().apply { isFallbackLineSpacing = false }
+        titleText = titleLabel().apply { noFallbackLineSpacing() }
         channelText = timeBarLabel(16f)
         periodText = timeBarLabel(16f)
         // MARK_REDは暗い帯の上では見えにくい
