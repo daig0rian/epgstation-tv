@@ -23,7 +23,6 @@
 
 | 機能 | 内容 | フォーク元へのPR | 自家版のPR | 差分 |
 | --- | --- | --- | --- | --- |
-| **エンコード済みの再生** | TSを消した録画も、エンコード済みのファイルで視聴できる。両方ある録画では、見たい方を選べる | なし | [#3](https://github.com/daig0rian/epgstation-tv/pull/3) | [ecf7363](https://github.com/daig0rian/epgstation-tv/commit/ecf7363adac3784b5bfc7f9b1d83b8c4e0150b64) |
-| **画像字幕対応** | 画像字幕（PGS）のあるMKVでは、放送独自の記号が「□」にならず、ルビも放送と同じ位置で読める | なし | [#5](https://github.com/daig0rian/epgstation-tv/pull/5) | [dad716b](https://github.com/daig0rian/epgstation-tv/commit/dad716bc0695ed5f9541208278aa6662f95aebe5) |
+| **エンコード済みの再生** | TSを消した録画も、エンコード済みのファイルで視聴できる。両方ある録画では、見たい方を選べる。画像字幕（PGS）入りでも正しく見られる | なし | [#3](https://github.com/daig0rian/epgstation-tv/pull/3)<br>[#5](https://github.com/daig0rian/epgstation-tv/pull/5) | [ecf7363](https://github.com/daig0rian/epgstation-tv/commit/ecf7363adac3784b5bfc7f9b1d83b8c4e0150b64)<br>[dad716b](https://github.com/daig0rian/epgstation-tv/commit/dad716bc0695ed5f9541208278aa6662f95aebe5) |
 
 フォーク元へのPRが「なし」の機能は、フォーク元の[録画のTSをそのまま再生する方針](https://github.com/njm2360/epgstation-tv/blob/develop/CONTRIBUTING.md#方針)に合わないため、自家版にのみ追加しています。
