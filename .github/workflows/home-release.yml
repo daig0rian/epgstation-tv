@@ -1,0 +1,56 @@
+name: Home Release
+
+# 自家版のタグ（例: v0.7.0-home.3）から署名済みのAPKを作り、下書きのリリースに付ける。実機で確かめてから手動で公開する
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+-home.[0-9]+']
+
+permissions: {}
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # 署名鍵のシークレットはこの環境に置く。環境の設定で、自家版のタグ以外からは使えないようにしている
+    environment: home-release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-provider: basic
+
+      # 署名鍵を、home/home.gradle が読む場所に置く
+      - name: Build
+        env:
+          HOME_KEYSTORE_BASE64: ${{ secrets.HOME_KEYSTORE_BASE64 }}
+          HOME_STORE_PASSWORD: ${{ secrets.HOME_STORE_PASSWORD }}
+        run: |
+          if [ -z "$HOME_KEYSTORE_BASE64" ]; then
+            echo "::error::Secret HOME_KEYSTORE_BASE64 is not set"
+            exit 1
+          fi
+          key_dir="$HOME/signing/epgstation-tv-home"
+          mkdir -p "$key_dir"
+          echo "$HOME_KEYSTORE_BASE64" | base64 -d > "$key_dir/release.keystore"
+          printf 'keyAlias=home\nstorePassword=%s\n' "$HOME_STORE_PASSWORD" > "$key_dir/signing.properties"
+          ./gradlew assembleRelease -I home/home.gradle
+
+      - name: Draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          apk="epgstation-tv-${GITHUB_REF_NAME#v}.apk"
+          mv app/build/outputs/apk/release/app-release.apk "$apk"
+          gh release create "$GITHUB_REF_NAME" "$apk" --draft --verify-tag --title "$GITHUB_REF_NAME" \
+            --notes "自家版の不具合は、フォーク元に報告しないでください。"
