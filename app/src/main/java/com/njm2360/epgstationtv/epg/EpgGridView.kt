@@ -56,6 +56,8 @@ class EpgGridView(context: Context) : FrameLayout(context) {
             // 番組表を読み直した後にも設定されるので、番組情報が変わった枠もここで計算し直す
             clearLayouts()
             cells.invalidate()
+            // 隠れた番組の帯はカーソルの層に描く
+            cursor.invalidate()
         }
 
     /** キーは放送局ID */
