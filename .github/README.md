@@ -13,12 +13,11 @@
 
 ## フォーク元との違い
 
-フォーク元のv0.7.0に次の機能を追加しています。
+フォーク元のv0.8.0に次の機能を追加しています。
 
 | 機能 | 内容 | フォーク元へのPR | 自家版のPR | 差分 |
 | --- | --- | --- | --- | --- |
-| **Android TV対応** | メニューキーの無いリモコンでも、設定とサブメニューを開ける | [#6](https://github.com/njm2360/epgstation-tv/pull/6)<br>提案中 | [#1](https://github.com/daig0rian/epgstation-tv/pull/1) | [80415bc](https://github.com/daig0rian/epgstation-tv/commit/80415bc60655a116e9af809da05c16868c56c57f)<br>[22c5d2c](https://github.com/daig0rian/epgstation-tv/commit/22c5d2c3f552c87a07b486a3ca67f5951ef80f9e) |
-| **エンコード済みの再生** | TSを消した録画も、エンコード済みのファイルで視聴できる。両方ある録画では、見たい方を選べる | なし | [#3](https://github.com/daig0rian/epgstation-tv/pull/3) | [5d0d3cc](https://github.com/daig0rian/epgstation-tv/commit/5d0d3cc37ee7a0ef3a5cac7686993f428504c4cb) |
-| **画像字幕対応** | 画像字幕（PGS）のあるMKVでは、放送独自の記号が「□」にならず、ルビも放送と同じ位置で読める | なし | [#5](https://github.com/daig0rian/epgstation-tv/pull/5) | [4552ce3](https://github.com/daig0rian/epgstation-tv/commit/4552ce3aef4afbc7ba67a639672380460be06838) |
+| **エンコード済みの再生** | TSを消した録画も、エンコード済みのファイルで視聴できる。両方ある録画では、見たい方を選べる | なし | [#3](https://github.com/daig0rian/epgstation-tv/pull/3) | [ecf7363](https://github.com/daig0rian/epgstation-tv/commit/ecf7363adac3784b5bfc7f9b1d83b8c4e0150b64) |
+| **画像字幕対応** | 画像字幕（PGS）のあるMKVでは、放送独自の記号が「□」にならず、ルビも放送と同じ位置で読める | なし | [#5](https://github.com/daig0rian/epgstation-tv/pull/5) | [dad716b](https://github.com/daig0rian/epgstation-tv/commit/dad716bc0695ed5f9541208278aa6662f95aebe5) |
 
 フォーク元へのPRが「なし」の機能は、フォーク元の[録画のTSをそのまま再生する方針](https://github.com/njm2360/epgstation-tv/blob/develop/CONTRIBUTING.md#方針)に合わないため、自家版にのみ追加しています。
